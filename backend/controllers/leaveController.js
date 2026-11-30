@@ -503,10 +503,13 @@ exports.applyLeave = async (req, res) => {
             const totalMonths = getTotalMonthsFromJoining(joiningDate, today);
             const isProbComplete = isProbationComplete(joiningDate, today);
 
-            if (!isProbComplete && leave_type !== 'Unpaid' && leave_type !== 'Comp-Off') {
+            // Employees on probation are not eligible for any leave type (Annual, PL,
+            // Comp-Off, Unpaid, etc.) — only Birthday leave (handled above) is exempt.
+            // Genuine cases are handled manually by TL/HR, not through self-service apply.
+            if (!isProbComplete) {
                 return res.status(400).json({
                     success: false,
-                    message: `During probation (${totalMonths}/${PAID_LEAVE_ELIGIBILITY_MONTHS} months), only Unpaid or Comp-Off leave allowed.`
+                    message: `You are not eligible for any leave during your probation period (${totalMonths}/${PAID_LEAVE_ELIGIBILITY_MONTHS} months completed). If you have a genuine reason, please speak to your TL or HR directly.`
                 });
             }
 
