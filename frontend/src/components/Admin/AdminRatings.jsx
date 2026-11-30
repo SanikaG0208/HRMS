@@ -335,7 +335,7 @@ const AdminRatings = ({ initialMonth, initialYear }) => {
             setTimeout(() => setMessage({ type: '', text: '' }), 3000);
         } catch (error) {
             console.error('Export error:', error);
-            setMessage({ type: 'danger', text: 'Failed to export data' });
+            setMessage({ type: 'danger', text: error.response?.data?.message || `Failed to export the ratings report: ${error.message}` });
         }
     };
 

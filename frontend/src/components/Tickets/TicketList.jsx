@@ -8,6 +8,7 @@ import {
   FaBuilding, FaEnvelope, FaUser, FaUserCheck, FaLink,
 } from 'react-icons/fa';
 import { useAuth } from '../../context/AuthContext';
+import { useNotification } from '../../context/NotificationContext';
 import axios from '../../config/axios';
 import API_ENDPOINTS from '../../config/api';
 import { getSharedEmployeeProfile } from '../../utils/sharedEmployeeProfile';
@@ -588,6 +589,7 @@ function TicketDetail({ ticketId, show, onHide, onUpdated, userRole, userEmploye
   const [showDecline, setShowDecline] = useState(false);
   const [employeeDetails, setEmployeeDetails] = useState(null);
   const [employeePhoto, setEmployeePhoto] = useState('');
+  const { showNotification } = useNotification();
 
   const fetch = useCallback(async () => {
     if (!ticketId) return;
@@ -641,7 +643,10 @@ function TicketDetail({ ticketId, show, onHide, onUpdated, userRole, userEmploye
       setShowResolve(false); setShowDecline(false);
       await fetch();
       onUpdated();
-    } catch (err) { alert(err.response?.data?.message || 'Action failed'); }
+    } catch (err) {
+      const actionLabels = { comment: 'post the comment', inprogress: 'mark the ticket in progress', resolve: 'resolve the ticket', accept: 'accept the ticket', decline: 'decline the ticket' };
+      showNotification(err.response?.data?.message || `Failed to ${actionLabels[type] || 'complete this action'}. Please try again.`, 'danger');
+    }
     finally { setActing(''); }
   };
 

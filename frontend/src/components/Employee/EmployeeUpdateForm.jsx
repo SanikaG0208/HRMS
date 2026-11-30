@@ -111,7 +111,7 @@ const fieldGroups = {
       setFormData(response.data);
     } catch (error) {
       console.error('❌ Error fetching data:', error);
-      setError('Failed to load your data. Please try again.');
+      setError(error.response?.data?.message || 'Failed to load your data. Please try again.');
     } finally {
       setLoading(false);
     }
