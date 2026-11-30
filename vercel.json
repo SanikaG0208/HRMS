@@ -6,7 +6,8 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "backend/node_modules/pdfkit/**"
+      "includeFiles": "backend/node_modules/pdfkit/**",
+      "maxDuration": 60
     }
   },
   "rewrites": [

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import API_ENDPOINTS from '../../config/api';
 import axiosInstance from '../../config/axios';
+import { useNotification } from '../../context/NotificationContext';
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS_CFG = {
@@ -168,6 +169,8 @@ export default function OfferLinksManager() {
     const [approveResult, setApproveResult] = useState(null);
     const [approving, setApproving]         = useState(false);
 
+    const { showNotification } = useNotification();
+
     const load = useCallback(async () => {
         setLoading(true); setError('');
         try {
@@ -239,7 +242,9 @@ export default function OfferLinksManager() {
             if (!d.success) throw new Error(d.message);
             setSelected(prev => prev && prev.id === link.id ? { ...prev, temp_password: null } : prev);
             await load();
-        } catch (err) { alert(err.message); }
+        } catch (err) {
+            showNotification(`Could not hide the temporary password for "${link.employee_name}": ${err.message}`, 'danger');
+        }
         finally { setClearingPwd(null); }
     };
 
@@ -253,7 +258,9 @@ export default function OfferLinksManager() {
             if (!d.success) throw new Error(d.message);
             if (selected?.id === link.id) setSelected(null);
             await load();
-        } catch (err) { alert(err.message); }
+        } catch (err) {
+            showNotification(`Could not expire the offer link for "${link.employee_name}": ${err.message}`, 'danger');
+        }
         finally { setActioning(null); }
     };
 
@@ -267,7 +274,9 @@ export default function OfferLinksManager() {
             if (!d.success) throw new Error(d.message);
             if (selected?.id === link.id) { setSelected(null); setSubData(null); }
             await load();
-        } catch (err) { alert(err.message); }
+        } catch (err) {
+            showNotification(`Could not delete the offer link for "${link.employee_name}": ${err.message}`, 'danger');
+        }
         finally { setActioning(null); }
     };
 

@@ -142,6 +142,7 @@ const AddEmployee = () => {
         setHrEmployees(hrRes.data.managers || []);
       } catch (err) {
         console.error('Error fetching managers:', err);
+        showNotification('Could not load the list of managers/sub-admins/HR — the "Reporting Manager" dropdown may be incomplete.', 'warning');
       }
     };
     fetchManagers();

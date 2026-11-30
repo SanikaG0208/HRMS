@@ -58,7 +58,7 @@ const ManagerLeaveRequests = ({ embedded = false }) => {
       setLeaveRequests(response.data || []);
     } catch (error) {
       console.error('Error fetching leave requests:', error);
-      setMessage({ type: 'danger', text: 'Failed to load leave requests' });
+      setMessage({ type: 'danger', text: error.response?.data?.message || 'Failed to load leave requests. Please check your connection and try again.' });
     } finally {
       setLoading(false);
     }

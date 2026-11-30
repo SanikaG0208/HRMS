@@ -262,7 +262,7 @@ const TeamAttendanceReport = () => {
             setTimeout(() => setMessage(''), 3000);
         } catch (error) {
             console.error('Export error:', error);
-            setError('Failed to export data');
+            setError(error.response?.data?.message || `Failed to export the team attendance report: ${error.message}`);
         }
     };
 
