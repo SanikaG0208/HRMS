@@ -689,7 +689,7 @@ function AllUpcomingModal({ show, onClose, theme, eventType }) {
 }
 
 export default function CelebrationsCard() {
-  const { todayEvents, fetchTodayEvents } = useNotification();
+  const { todayEvents, fetchTodayEvents, showNotification } = useNotification();
   const { user } = useAuth();
   const canManage = CAN_MANAGE_CELEBRATIONS.includes(user?.role);
   const [expandedId, setExpandedId] = useState(null);
@@ -728,8 +728,8 @@ export default function CelebrationsCard() {
     try {
       await axios.put(API_ENDPOINTS.EMPLOYEE_BY_ID(person.id), { hide_from_celebrations: true });
       await Promise.all([fetchTodayEvents(), loadUpcoming()]);
-    } catch {
-      alert('Failed to remove from celebrations.');
+    } catch (err) {
+      showNotification(err.response?.data?.message || `Failed to remove ${person.first_name} ${person.last_name} from celebrations.`, 'danger');
     } finally {
       setHidingId(null);
     }

@@ -21,7 +21,7 @@ export const useEmployeeData = (employeeId) => {
       setError('');
     } catch (err) {
       console.error('Error fetching employee:', err);
-      setError('Failed to load employee data');
+      setError(err.response?.data?.message || `Failed to load employee data for "${employeeId}". Please check your connection and try again.`);
     } finally {
       setLoading(false);
     }

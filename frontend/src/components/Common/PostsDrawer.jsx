@@ -6,6 +6,7 @@ import {
 import axios from '../../config/axios';
 import API_ENDPOINTS from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
+import { useNotification } from '../../context/NotificationContext';
 import Avatar from './Avatar';
 import PollWidget from './PollWidget';
 import PollDetailsDrawer from './PollDetailsDrawer';
@@ -504,6 +505,7 @@ function FeedPost({ post, viewer, following, onToggleFollow, onReact, onDelete, 
 
 export default function PostsDrawer({ show, onClose }) {
   const { user } = useAuth();
+  const { showNotification } = useNotification();
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [following, setFollowing] = useState([]);
@@ -568,7 +570,7 @@ export default function PostsDrawer({ show, onClose }) {
       }
     } catch (err) {
       setPosts(prevPosts); // revert optimistic update
-      alert(err.response?.data?.message || 'Failed to record your vote');
+      showNotification(err.response?.data?.message || 'Failed to record your vote — please try again.', 'danger');
     }
   };
 

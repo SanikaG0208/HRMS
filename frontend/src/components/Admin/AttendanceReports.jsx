@@ -292,7 +292,7 @@ const AttendanceReports = () => {
       setMessage('');
     } catch (error) {
       console.error('Error fetching employees:', error);
-      setMessage('Failed to load employees');
+      setMessage(error.response?.data?.message || 'Failed to load employees. Please check your connection and try again.');
       setMessageType('danger');
     }
   };
@@ -1277,7 +1277,7 @@ const AttendanceReports = () => {
       }
     } catch (error) {
       console.error('Error exporting to Excel:', error);
-      setMessage('Failed to export data');
+      setMessage(error.response?.data?.message || `Failed to export the attendance report: ${error.message}`);
       setMessageType('danger');
     }
   };

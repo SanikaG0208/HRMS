@@ -8,6 +8,7 @@ import PostsDrawer from './PostsDrawer';
 import PollWidget from './PollWidget';
 import PollDetailsDrawer from './PollDetailsDrawer';
 import { QA, QA_CARD_STYLE } from './quickAccessTheme';
+import { useNotification } from '../../context/NotificationContext';
 
 const TABS = [
   { key: 'post', label: 'Post', icon: FaEdit },
@@ -147,6 +148,7 @@ export default function PostComposerCard() {
   const [postsLastSeen, setPostsLastSeen] = useState(getPostsLastSeen());
   const [pollDrawerPostId, setPollDrawerPostId] = useState(null);
   const [showComposer, setShowComposer] = useState(false);
+  const { showNotification } = useNotification();
 
   const newPostCount = posts.filter(p => new Date(p.created_at) > new Date(postsLastSeen)).length;
 
@@ -215,7 +217,7 @@ export default function PostComposerCard() {
       if (res.data?.success) setPosts(prev => prev.map(p => p.id === postId ? { ...p, poll: res.data.poll } : p));
     } catch (err) {
       setPosts(prevPosts);
-      alert(err.response?.data?.message || 'Failed to record your vote');
+      showNotification(err.response?.data?.message || 'Failed to record your vote — please try again.', 'danger');
     }
   };
 

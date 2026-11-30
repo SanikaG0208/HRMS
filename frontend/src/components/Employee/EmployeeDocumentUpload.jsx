@@ -179,6 +179,10 @@ const EmployeeDocumentUpload = ({ requestId, documentTypes, onComplete, existing
       
     } catch (error) {
       console.error('Error updating request with document info:', error);
+      showNotification(
+        error.response?.data?.message || 'Your documents were uploaded, but linking them to the update request failed. Please contact HR so they can attach them manually.',
+        'warning'
+      );
     }
   };
 

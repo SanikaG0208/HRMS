@@ -27,7 +27,7 @@ const AdminUpdateApprovals = () => {
       setMessage('');
     } catch (error) {
       console.error('Error fetching requests:', error);
-      setMessage('Failed to fetch update requests');
+      setMessage(error.response?.data?.message || 'Failed to fetch update requests. Please check your connection and try again.');
       setMessageType('danger');
     } finally {
       setLoading(false);

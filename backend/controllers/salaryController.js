@@ -333,13 +333,31 @@ exports.generateSalarySlip = async (req, res) => {
 
         const { employee_id, month, year } = req.body;
 
-        if (!employee_id || !month || !year) {
-            return res.status(400).json({ success: false, message: 'Employee ID, month, and year are required' });
+        const missingFields = [];
+        if (!employee_id) missingFields.push('Employee ID');
+        if (!month) missingFields.push('month');
+        if (!year) missingFields.push('year');
+        if (missingFields.length > 0) {
+            return res.status(400).json({
+                success: false,
+                message: `Cannot generate salary slip: ${missingFields.join(', ')} ${missingFields.length > 1 ? 'were' : 'was'} not provided. Please select ${missingFields.join(' and ')} and try again.`
+            });
+        }
+        if (isNaN(parseInt(month)) || parseInt(month) < 1 || parseInt(month) > 12) {
+            return res.status(400).json({ success: false, message: `Invalid month "${month}" — please enter a month number between 1 and 12.` });
+        }
+        if (isNaN(parseInt(year)) || parseInt(year) < 2000) {
+            return res.status(400).json({ success: false, message: `Invalid year "${year}" — please enter a valid 4-digit year (e.g. 2026).` });
         }
 
         // Get employee details
-        const employee = await getEmployeeDetails(employee_id);
-        if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
+        let employee;
+        try {
+            employee = await getEmployeeDetails(employee_id);
+        } catch (lookupError) {
+            return res.status(404).json({ success: false, message: `Employee ID "${employee_id}" was not found. Please check the Employee ID and try again.` });
+        }
+        if (!employee) return res.status(404).json({ success: false, message: `Employee ID "${employee_id}" was not found. Please check the Employee ID and try again.` });
 
         // Self-service: an employee can generate their OWN slip any time, no admin approval
         // needed — but only for a cycle that has actually finished (their joining month
@@ -583,7 +601,11 @@ exports.generateSalarySlip = async (req, res) => {
 
     } catch (error) {
         console.error('❌ Error generating salary slip:', error);
-        res.status(500).json({ success: false, message: 'Failed to generate salary slip', error: error.message });
+        res.status(500).json({
+            success: false,
+            message: `Failed to generate salary slip for employee "${req.body?.employee_id}" (${req.body?.month}/${req.body?.year}): ${error.message}`,
+            error: error.message
+        });
     }
 };
 // Get salary slips for employee
@@ -662,7 +684,7 @@ exports.getSalarySlipById = async (req, res) => {
         if (!slips || slips.length === 0) {
             return res.status(404).json({
                 success: false,
-                message: 'Salary slip not found'
+                message: `No salary slip found with ID "${id}".`
             });
         }
 
@@ -698,7 +720,7 @@ exports.getSalarySlipByMonth = async (req, res) => {
         if (!slips || slips.length === 0) {
             return res.status(404).json({
                 success: false,
-                message: 'Salary slip not found for this month'
+                message: `No salary slip found for employee "${employee_id}" for ${month}/${year}.`
             });
         }
 
@@ -815,7 +837,7 @@ exports.markAsPaid = async (req, res) => {
         if (!data || data.length === 0) {
             return res.status(404).json({
                 success: false,
-                message: 'Salary slip not found'
+                message: `No salary slip found with ID "${id}" — it may have already been deleted.`
             });
         }
 
@@ -851,7 +873,7 @@ exports.deleteSalarySlip = async (req, res) => {
         if (!data || data.length === 0) {
             return res.status(404).json({
                 success: false,
-                message: 'Salary slip not found'
+                message: `No salary slip found with ID "${id}" — it may have already been deleted.`
             });
         }
 
@@ -938,7 +960,7 @@ exports.updateSalarySlip = async (req, res) => {
         if (!data || data.length === 0) {
             return res.status(404).json({
                 success: false,
-                message: 'Salary slip not found'
+                message: `No salary slip found with ID "${id}" — it may have already been deleted.`
             });
         }
 
@@ -1019,23 +1041,45 @@ const calcAdjustment = (monthlySalary, salaryEarned, totalWorkingDays, shiftHour
 // Payroll edits affect the selected salary slip, not source attendance records.
 async function savePayrollOverrides(req, res) {
     try {
-        if (!['admin', 'sub_admin', 'hr'].includes(req.user?.role)) return res.status(403).json({ success: false, message: 'HR/admin access required' });
+        if (!['admin', 'sub_admin', 'hr'].includes(req.user?.role)) return res.status(403).json({ success: false, message: 'You do not have HR/admin access, so payroll changes cannot be saved.' });
         const b = req.body;
-        const fields = ['present_days', 'absent_days', 'half_days', 'pf_amount', 'professional_tax_amount', 'salary_earned', 'deduction', 'final_payable'];
-        if (!b.employee_id || !Number.isInteger(Number(b.month)) || Number(b.month) < 1 || Number(b.month) > 12 || !Number.isInteger(Number(b.year)) || Number(b.year) < 2000) return res.status(400).json({ success: false, message: 'Valid employee, month and year required' });
+        const fieldLabels = {
+            present_days: 'Present Days', absent_days: 'Absent Days', half_days: 'Half Days',
+            pf_amount: 'PF Amount', professional_tax_amount: 'Professional Tax Amount',
+            salary_earned: 'Salary Earned', deduction: 'Deduction', final_payable: 'Final Payable'
+        };
+        const fields = Object.keys(fieldLabels);
+        if (!b.employee_id) return res.status(400).json({ success: false, message: 'Employee ID is required but was not provided.' });
+        if (!Number.isInteger(Number(b.month)) || Number(b.month) < 1 || Number(b.month) > 12) return res.status(400).json({ success: false, message: `Invalid month "${b.month}" — please enter a month number between 1 and 12.` });
+        if (!Number.isInteger(Number(b.year)) || Number(b.year) < 2000) return res.status(400).json({ success: false, message: `Invalid year "${b.year}" — please enter a valid 4-digit year.` });
         for (const field of fields) {
-            if (b[field] === '' || b[field] == null || !Number.isFinite(Number(b[field])) || Number(b[field]) < 0) return res.status(400).json({ success: false, message: field + ' must be a non-negative number' });
+            if (b[field] === '' || b[field] == null || !Number.isFinite(Number(b[field])) || Number(b[field]) < 0) {
+                return res.status(400).json({ success: false, message: `${fieldLabels[field]} was entered as "${b[field]}", which is invalid — please enter a non-negative number.` });
+            }
         }
-        const employee = await getEmployeeDetails(b.employee_id);
+        let employee;
+        try {
+            employee = await getEmployeeDetails(b.employee_id);
+        } catch (lookupError) {
+            return res.status(404).json({ success: false, message: `Employee ID "${b.employee_id}" was not found. Please check the Employee ID and try again.` });
+        }
         const cycle = getCycleDates(Number(b.month), Number(b.year));
         const wd = countWeekdays(cycle.startDate, cycle.endDate);
         const eligible = countWeekdays(cycle.startDate, cycle.endDate, employee.joining_date);
         const present = Number(b.present_days), absent = Number(b.absent_days), half = Number(b.half_days);
-        if (!Number.isInteger(half) || present + absent + half * 0.5 > eligible || present < half * 0.5) return res.status(400).json({ success: false, message: 'Day counts exceed eligible weekdays. Present includes half-day credits; Half Day must be a whole count.' });
+        if (!Number.isInteger(half)) {
+            return res.status(400).json({ success: false, message: `Half Days was entered as "${b.half_days}" — it must be a whole number (e.g. 0, 1, 2), not a fraction.` });
+        }
+        if (present + absent + half * 0.5 > eligible || present < half * 0.5) {
+            return res.status(400).json({
+                success: false,
+                message: `Day counts don't add up: Present (${present}) + Absent (${absent}) + Half Days (${half}) exceed the ${eligible} eligible working day(s) for this employee in this cycle, or Present is less than the half-day credit. Please recheck these values.`
+            });
+        }
         const { data: slips, error: readError } = await supabase.from('salary_slips').select('*').eq('employee_id', b.employee_id).eq('month', Number(b.month)).eq('year', Number(b.year)).order('generated_date', { ascending: false }).limit(1);
         if (readError) throw readError;
         const old = slips?.[0];
-        if (old?.is_paid) return res.status(409).json({ success: false, message: 'A paid salary slip cannot be edited' });
+        if (old?.is_paid) return res.status(409).json({ success: false, message: `The salary slip for ${b.employee_id} (${b.month}/${b.year}) is already marked as paid and cannot be edited.` });
         const monthly = Number(employee.gross_salary ?? employee.salary ?? employee.in_hand_salary ?? 0);
         const pf = Number(b.pf_amount), tax = Number(b.professional_tax_amount);
         const fixed = Number(b.year) > 2026 || (Number(b.year) === 2026 && Number(b.month) >= 5) ? pf + tax : 200;
@@ -1046,7 +1090,7 @@ async function savePayrollOverrides(req, res) {
         const earned = Number((net + fixed + deduction + custom).toFixed(2));
         const overtime = Math.max(0, earned - monthly);
         const shift = Number(b.shift_hours || 8);
-        if (!Number.isFinite(shift) || shift <= 0 || shift > 24) return res.status(400).json({ success: false, message: 'Shift hours must be between 0 and 24' });
+        if (!Number.isFinite(shift) || shift <= 0 || shift > 24) return res.status(400).json({ success: false, message: `Shift Hours was entered as "${b.shift_hours}" — it must be a number greater than 0 and no more than 24.` });
         const payload = {
             employee_id: b.employee_id, month: Number(b.month), year: Number(b.year),
             cycle_start_date: cycle.startDateStr, cycle_end_date: cycle.endDateStr,
@@ -1071,7 +1115,12 @@ async function savePayrollOverrides(req, res) {
         if (error) throw error;
         return res.json({ success: true, salarySlip: data, message: 'Payroll changes saved' });
     } catch (error) {
-        return res.status(500).json({ success: false, message: 'Failed to save payroll changes', error: error.message });
+        console.error('❌ Error saving payroll overrides:', error);
+        return res.status(500).json({
+            success: false,
+            message: `Failed to save payroll changes for employee "${req.body?.employee_id}" (${req.body?.month}/${req.body?.year}): ${error.message}`,
+            error: error.message
+        });
     }
 }
 
@@ -1080,8 +1129,15 @@ async function savePayrollOverrides(req, res) {
         try {
             const { employee_id, month, year, salary_earned, shift_hours, overtime_amount } = req.body;
 
-            if (!employee_id || !month || !year) {
-                return res.status(400).json({ success: false, message: 'employee_id, month and year are required' });
+            const missing = [];
+            if (!employee_id) missing.push('Employee ID');
+            if (!month) missing.push('month');
+            if (!year) missing.push('year');
+            if (missing.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Cannot save salary adjustment: ${missing.join(', ')} ${missing.length > 1 ? 'were' : 'was'} not provided.`
+                });
             }
 
             // ── OT-DIRECT MODE ───────────────────────────────────────────────────────
@@ -1091,8 +1147,13 @@ async function savePayrollOverrides(req, res) {
                 const otAmount = Math.max(0, parseFloat(overtime_amount) || 0);
                 const otHours = parseFloat((otAmount / 150).toFixed(2));
 
-                const employee = await getEmployeeDetails(employee_id);
-                if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
+                let employee;
+                try {
+                    employee = await getEmployeeDetails(employee_id);
+                } catch (lookupError) {
+                    return res.status(404).json({ success: false, message: `Employee ID "${employee_id}" was not found. Please check the Employee ID and try again.` });
+                }
+                if (!employee) return res.status(404).json({ success: false, message: `Employee ID "${employee_id}" was not found. Please check the Employee ID and try again.` });
                 const monthlySalary = parseFloat(employee.gross_salary ?? employee.salary ?? employee.in_hand_salary ?? 0);
                 const isPFApplicableOT = parseInt(year) > 2026 || (parseInt(year) === 2026 && parseInt(month) >= 5);
                 const pfAmountOT = isPFApplicableOT ? (employee.pf_amount != null ? parseInt(employee.pf_amount) : 1800) : 0;
@@ -1181,12 +1242,17 @@ async function savePayrollOverrides(req, res) {
             }
             // ── END OT-DIRECT MODE ───────────────────────────────────────────────────
             if (salary_earned !== undefined && parseFloat(salary_earned) < 0) {
-                return res.status(400).json({ success: false, message: 'Salary earned cannot be negative' });
+                return res.status(400).json({ success: false, message: `Salary Earned was entered as "${salary_earned}", which is negative — please enter a value of 0 or more.` });
             }
 
-            const employee = await getEmployeeDetails(employee_id);
+            let employee;
+            try {
+                employee = await getEmployeeDetails(employee_id);
+            } catch (lookupError) {
+                return res.status(404).json({ success: false, message: `Employee ID "${employee_id}" was not found. Please check the Employee ID and try again.` });
+            }
             if (!employee) {
-                return res.status(404).json({ success: false, message: 'Employee not found' });
+                return res.status(404).json({ success: false, message: `Employee ID "${employee_id}" was not found. Please check the Employee ID and try again.` });
             }
 
             const monthlySalary = parseFloat(employee.gross_salary ?? employee.salary ?? employee.in_hand_salary ?? 0);
@@ -1340,8 +1406,17 @@ async function savePayrollOverrides(req, res) {
 exports.getBulkPayroll = async (req, res) => {
     try {
         const { month, year } = req.query;
-        if (!month || !year) {
-            return res.status(400).json({ success: false, message: 'month and year are required' });
+        const missingBulk = [];
+        if (!month) missingBulk.push('month');
+        if (!year) missingBulk.push('year');
+        if (missingBulk.length > 0) {
+            return res.status(400).json({ success: false, message: `Cannot load payroll: ${missingBulk.join(' and ')} not provided. Please select a month and year.` });
+        }
+        if (isNaN(parseInt(month)) || parseInt(month) < 1 || parseInt(month) > 12) {
+            return res.status(400).json({ success: false, message: `Invalid month "${month}" — please enter a month number between 1 and 12.` });
+        }
+        if (isNaN(parseInt(year)) || parseInt(year) < 2000) {
+            return res.status(400).json({ success: false, message: `Invalid year "${year}" — please enter a valid 4-digit year.` });
         }
 
         const EMP_FIELDS_FULL = 'id, employee_id, first_name, last_name, designation, department, in_hand_salary, gross_salary, shift_timing, is_active, joining_date, reporting_manager, pf_amount, pt_amount, professional_tax_amount, exclude_from_payroll';

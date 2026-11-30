@@ -24,6 +24,7 @@ const EMPTY_FORM = { employee_name: '', designation: '', department: '', employm
 export default function GenerateLinkModal({ show, onHide, onGenerated }) {
     const [form, setForm]       = useState(EMPTY_FORM);
     const [managers, setManagers] = useState([]);
+    const [managerLoadError, setManagerLoadError] = useState('');
     const [saving, setSaving]   = useState(false);
     const [error, setError]     = useState('');
     const [generated, setGenerated] = useState(null); // { link, offer }
@@ -45,6 +46,7 @@ export default function GenerateLinkModal({ show, onHide, onGenerated }) {
         setShowCcPopup(false);
         setCc([]);
         setSendEmailResult(null);
+        setManagerLoadError('');
 
         const authHeaders = { Authorization: `Bearer ${localStorage.getItem('token')}` };
 
@@ -61,6 +63,7 @@ export default function GenerateLinkModal({ show, onHide, onGenerated }) {
             })
             .catch(err => {
                 console.error('Failed to load managers/sub-admins/HR:', err);
+                setManagerLoadError('Could not load the list of managers — the "Reporting Manager" dropdown may be incomplete. You can still generate the link without selecting one.');
             });
     }, [show]);
 
@@ -129,9 +132,15 @@ export default function GenerateLinkModal({ show, onHide, onGenerated }) {
             // Same required-field check the form itself enforces via `required` — re-checked
             // here because "Send Email" can be clicked without the browser's native form
             // validation running (it's a plain button, not the form's submit button).
-            if (!form.employee_name.trim() || !form.designation.trim() || !form.department.trim() ||
-                !form.employment_type || !form.salary || !form.expiry_date) {
-                setError('Please fill in all required fields before sending.');
+            const missingLabels = [];
+            if (!form.employee_name.trim()) missingLabels.push('Candidate Full Name');
+            if (!form.designation.trim()) missingLabels.push('Position / Designation');
+            if (!form.department.trim()) missingLabels.push('Department');
+            if (!form.employment_type) missingLabels.push('Employment Type');
+            if (!form.salary) missingLabels.push('Offered Salary');
+            if (!form.expiry_date) missingLabels.push('Offer Expiry Date');
+            if (missingLabels.length > 0) {
+                setError(`Please fill in the following required field(s) before sending: ${missingLabels.join(', ')}.`);
                 return;
             }
         }
@@ -279,6 +288,7 @@ export default function GenerateLinkModal({ show, onHide, onGenerated }) {
                                         <option key={m.employee_id} value={m.employee_id}>{m.first_name} {m.last_name} — {m.designation || m.role}</option>
                                     ))}
                                 </Form.Select>
+                                {managerLoadError && <Form.Text style={{ fontSize: 11.5, color: '#dc2626' }}>{managerLoadError}</Form.Text>}
                             </Form.Group>
                             <Form.Group>
                                 <Form.Label style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>Candidate Email</Form.Label>

@@ -50,7 +50,7 @@ const TeamRating = () => {
       }
     } catch (error) {
       console.error('Error fetching team:', error);
-      setMessage({ type: 'danger', text: 'Failed to load team members' });
+      setMessage({ type: 'danger', text: error.response?.data?.message || 'Failed to load team members. Please check your connection and try again.' });
     } finally {
       setLoading(false);
     }

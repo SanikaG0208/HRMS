@@ -67,7 +67,7 @@ const OvertimeSummary = () => {
       }
     } catch (error) {
       console.error('Error fetching overtime data:', error);
-      setError('Failed to load overtime data');
+      setError(error.response?.data?.message || 'Failed to load overtime data. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }

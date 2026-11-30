@@ -426,7 +426,7 @@ const EmployeeProfileView = () => {
       await axios.post(API_ENDPOINTS.EMPLOYEE_RESET_PROFILE(employee.id));
       setEmployee(prev => ({ ...prev, profile_completed: false }));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to reset profile status.');
+      showNotification(err.response?.data?.message || `Failed to reset profile completion for ${employee.first_name} ${employee.last_name}.`, 'danger');
     } finally {
       setResettingProfile(false);
     }
@@ -445,7 +445,7 @@ const EmployeeProfileView = () => {
         }));
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to toggle profile form.');
+      showNotification(err.response?.data?.message || `Failed to change the profile-form requirement for ${employee.first_name} ${employee.last_name}.`, 'danger');
     } finally {
       setTogglingProfileForm(false);
     }
