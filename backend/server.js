@@ -141,6 +141,20 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+// ─── Disable response caching for API data ────────────────────────────────────
+// Express auto-generates an ETag for every JSON response by default. Browsers then send
+// If-None-Match on repeat requests (e.g. revisiting the leaves/attendance/dashboard pages)
+// and get back a 304, silently reusing whatever body they cached on the FIRST load —
+// even after new rows (leaves, tickets, etc.) were added server-side since. This made
+// freshly-inserted data invisible to everyone (employee/HR/admin/TL/manager alike) until
+// a hard refresh happened to miss the cache. API responses here are always dynamic, so
+// disable ETag entirely and tell the browser never to cache them.
+app.set('etag', false);
+app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
+
 // ─── Request logger ───────────────────────────────────────────────────────────
 app.use((req, _res, next) => {
     console.log(`📍 ${req.method} ${req.path} — origin: ${req.headers.origin || 'none'}`);

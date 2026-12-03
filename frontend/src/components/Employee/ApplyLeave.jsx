@@ -91,19 +91,6 @@ const ApplyLeave = () => {
   const getAvailableLeaveTypes = () => {
     const types = [];
 
-    // Always show Comp-Off if balance > 0
-    if (leaveBalance.comp_off_balance > 0) {
-      types.push({
-        value: 'Comp-Off',
-        label: `Comp-Off (${leaveBalance.comp_off_balance} days available)`,
-        icon: '🎉',
-        color: 'purple'
-      });
-    }
-
-    // Always show Unpaid Leave
-    types.push({ value: 'Unpaid', label: 'Unpaid Leave', icon: '💰' });
-
     // Birthday Leave — always available (no probation restriction)
     if (employeeDetails.dob) {
       const birthdayDate = getUpcomingBirthday();
@@ -118,19 +105,34 @@ const ApplyLeave = () => {
       });
     }
 
-    // Only show paid leaves if probation is complete
+    // Employees on probation are not eligible for any other leave type — Comp-Off,
+    // Unpaid included. Genuine cases go through TL/HR directly, not self-service apply.
     const isProbationComplete = leaveBalance.is_probation_complete || leaveBalance.is_eligible;
-
-    if (isProbationComplete) {
-      types.push(
-        { value: 'Annual', label: 'Annual Leave', icon: '🌴' },
-        { value: 'Sick', label: 'Sick Leave', icon: '🤒' },
-        { value: 'Personal', label: 'Personal Leave', icon: '👤' },
-        { value: 'Maternity', label: 'Maternity Leave', icon: '🤱' },
-        { value: 'Paternity', label: 'Paternity Leave', icon: '👨‍👧' },
-        { value: 'Bereavement', label: 'Bereavement Leave', icon: '💐' }
-      );
+    if (!isProbationComplete) {
+      return types;
     }
+
+    // Always show Comp-Off if balance > 0
+    if (leaveBalance.comp_off_balance > 0) {
+      types.push({
+        value: 'Comp-Off',
+        label: `Comp-Off (${leaveBalance.comp_off_balance} days available)`,
+        icon: '🎉',
+        color: 'purple'
+      });
+    }
+
+    // Always show Unpaid Leave
+    types.push({ value: 'Unpaid', label: 'Unpaid Leave', icon: '💰' });
+
+    types.push(
+      { value: 'Annual', label: 'Annual Leave', icon: '🌴' },
+      { value: 'Sick', label: 'Sick Leave', icon: '🤒' },
+      { value: 'Personal', label: 'Personal Leave', icon: '👤' },
+      { value: 'Maternity', label: 'Maternity Leave', icon: '🤱' },
+      { value: 'Paternity', label: 'Paternity Leave', icon: '👨‍👧' },
+      { value: 'Bereavement', label: 'Bereavement Leave', icon: '💐' }
+    );
 
     return types;
   };
@@ -165,19 +167,13 @@ const ApplyLeave = () => {
   }, [formData.start_date, formData.end_date, formData.leave_duration]);
 
   useEffect(() => {
-    // Reset leave type based on eligibility when balance updates
+    // Reset leave type based on eligibility when balance updates. During probation,
+    // no leave type is self-serviceable — only Birthday leave (if applicable) stays set.
     if (!leaveBalance.is_eligible && !leaveBalance.is_probation_complete) {
-      if (leaveBalance.comp_off_balance > 0) {
-        setFormData(prev => ({
-          ...prev,
-          leave_type: 'Comp-Off'
-        }));
-      } else {
-        setFormData(prev => ({
-          ...prev,
-          leave_type: 'Unpaid'
-        }));
-      }
+      setFormData(prev => ({
+        ...prev,
+        leave_type: prev.leave_type === 'Birthday' ? 'Birthday' : ''
+      }));
     } else if (leaveBalance.is_eligible || leaveBalance.is_probation_complete) {
       // If eligible, default to Annual leave
       setFormData(prev => ({
@@ -436,7 +432,7 @@ const ApplyLeave = () => {
         );
 
         setFormData({
-          leave_type: leaveBalance.is_eligible ? 'Annual' : (leaveBalance.comp_off_balance > 0 ? 'Comp-Off' : 'Unpaid'),
+          leave_type: leaveBalance.is_eligible ? 'Annual' : '',
           leave_duration: 'Full Day',
           half_day_type: '',
           start_date: '',
@@ -552,27 +548,9 @@ const ApplyLeave = () => {
                     <div>
                       <h6 className="alert-heading mb-1 small">Probation Period</h6>
                       <p className="mb-0 small">
-                        You are currently in your probation period.
-                        {leaveBalance.comp_off_balance > 0 && (
-                          <> You have <strong>{leaveBalance.comp_off_balance} Comp-Off days</strong> available from working on holidays.</>
-                        )}
+                        You are not eligible for any leave (Annual, PL, Comp-Off, Unpaid, etc.) during your probation period.
+                        {' '}If you have a genuine reason, please speak to your TL or HR directly — hope you understand.
                         {' '}After completing {PAID_LEAVE_ELIGIBILITY_MONTHS} months (from {leaveBalance.eligible_from_date || 'N/A'}), all leave types will be available.
-                      </p>
-                    </div>
-                  </div>
-                </Alert>
-              )}
-
-              {/* Comp-Off Info Alert */}
-              {leaveBalance.comp_off_balance > 0 && (
-                <Alert variant="purple" className="mb-4 py-2" style={{ backgroundColor: '#f3e8ff', borderColor: '#d6b4ff' }}>
-                  <div className="d-flex align-items-start">
-                    <FaTrophy className="me-3 text-purple mt-1 flex-shrink-0" size={20} />
-                    <div>
-                      <h6 className="alert-heading mb-1 small">Comp-Off available</h6>
-                      <p className="mb-0 small">
-                        You have <strong>{leaveBalance.comp_off_balance} Comp-Off day(s)</strong> earned by working on holidays.
-                        You can use these like regular leaves, even during probation.
                       </p>
                     </div>
                   </div>
@@ -880,9 +858,7 @@ const ApplyLeave = () => {
                     </div>
                     <p className="small fw-semibold mb-0" style={{ color: AL.primary }}>Probation Period</p>
                     <p className="small text-muted mt-1 mb-0">
-                      {leaveBalance.comp_off_balance > 0
-                        ? 'Comp-Off & Unpaid Leave available'
-                        : 'Only Unpaid Leave available'}
+                      Not eligible for any leave — talk to your TL/HR for genuine reasons
                     </p>
                   </>
                 )}
@@ -895,7 +871,7 @@ const ApplyLeave = () => {
                   <h5 className="fw-bold mb-0" style={{ color: '#475569' }}>{leaveBalance.comp_off_balance}</h5>
                   <p className="text-muted small mb-0">Comp-Off Days Available</p>
                   <span className="al-status-pill mt-1 d-inline-flex" style={{ background: 'rgba(124,58,237,.14)', color: '#475569' }}>
-                    Earned by working on holidays
+                    {leaveBalance.is_probation_complete ? 'Earned by working on holidays' : 'Usable after probation'}
                   </span>
                 </div>
               )}
