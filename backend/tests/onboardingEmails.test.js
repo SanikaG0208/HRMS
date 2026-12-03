@@ -67,23 +67,26 @@ function harness({ employeeResult = { success: true }, employeeThrows = false, d
     return { calls, filters, run: () => sendOnboardingEmails(supabase, { employee: {}, credentials: {} }) };
 }
 
-test('employee email completes before active IT lookup and deduplicated IT notification', async () => {
-    const h = harness({ data: [{ email: ' IT@example.test ' }, { email: 'it@example.test' }, { email: '' }] });
+test('IT notification goes to active IT department employees, deduplicated, official addresses only', async () => {
+    const h = harness({ data: [
+        { email: ' OM@b2bindemand.com ' }, { email: 'om@b2bindemand.com' }, { email: 'sunny@b2bindemand.com' },
+        { email: 'chaudhariom01@gmail.com' }, { email: '' },
+    ] });
     await h.run();
-    assert.equal(JSON.stringify(h.calls), JSON.stringify(['employee', 'lookup', ['IT', 'it@example.test']]));
+    assert.equal(JSON.stringify(h.calls), JSON.stringify(['employee', 'lookup', ['IT', 'om@b2bindemand.com', 'sunny@b2bindemand.com']]));
     assert.deepEqual(h.filters, [['department', 'IT'], ['is_active', true]]);
 });
 
 test('employee email failures do not prevent IT notification or reject onboarding', async () => {
     for (const options of [{ employeeResult: { success: false } }, { employeeThrows: true }]) {
-        const h = harness({ ...options, data: [{ email: 'it@example.test' }] });
+        const h = harness({ ...options, data: [{ email: 'it@b2bindemand.com' }] });
         await assert.doesNotReject(h.run());
         assert.equal(h.calls[2][0], 'IT');
     }
 });
 
-test('missing IT recipients and lookup errors do not reject onboarding or send to another department', async () => {
-    for (const options of [{ data: [] }, { error: new Error('lookup failed') }]) {
+test('missing/personal-only IT recipients and lookup errors do not reject onboarding or send to another department', async () => {
+    for (const options of [{ data: [] }, { data: [{ email: 'x@gmail.com' }] }, { error: new Error('lookup failed') }]) {
         const h = harness(options);
         await assert.doesNotReject(h.run());
         assert.deepEqual(h.calls, ['employee', 'lookup']);
