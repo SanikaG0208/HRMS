@@ -46,10 +46,10 @@ const FIXED_BREAK_TYPES = [
 
 const EXPORT_COLUMNS = [
     'Date', 'Agent Name', 'Employee ID', 'Department',
-    'Login Time', 'Logout Time', 'Total Login Hours',
+    'Login Time', 'Logout Time', 'Total Login Hours (excl. break)',
     ...FIXED_BREAK_TYPES.flatMap(t => [`${t.label} Start`, `${t.label} End`]),
     'Other Break Start', 'Other Break End',
-    'Total Break Duration',
+    'Total Break Duration', 'Total Working Duration',
 ];
 
 const LoginBreakReport = () => {
@@ -134,8 +134,10 @@ const LoginBreakReport = () => {
                     'Department': emp?.department || '-',
                     'Login Time': formatTime(att?.clock_in_ist || att?.clock_in) || '--:--',
                     'Logout Time': formatTime(att?.clock_out_ist || att?.clock_out) || '--:--',
-                    'Total Login Hours': att?.total_hours ? formatMinutesToHM(Math.round(att.total_hours * 60)) : '-',
+                    // att.total_hours is clock-out minus clock-in (login + break); login hours exclude break.
+                    'Total Login Hours (excl. break)': att?.total_hours ? formatMinutesToHM(Math.max(0, Math.round(att.total_hours * 60) - totalBreakMinutes)) : '-',
                     'Total Break Duration': formatMinutesToHM(totalBreakMinutes),
+                    'Total Working Duration': att?.total_hours ? formatMinutesToHM(Math.round(att.total_hours * 60)) : '-',
                 };
 
                 FIXED_BREAK_TYPES.forEach(t => {

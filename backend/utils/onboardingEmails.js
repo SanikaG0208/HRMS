@@ -1,5 +1,7 @@
 const emailService = require('../services/emailService');
 
+const OFFICIAL_EMAIL_DOMAIN = '@b2bindemand.com';
+
 // Await both sends before ending the request. Email failures must not undo the account.
 async function sendOnboardingEmails(supabase, { employee, credentials, offerLetterAttachment }) {
     try {
@@ -15,7 +17,8 @@ async function sendOnboardingEmails(supabase, { employee, credentials, offerLett
             .eq('department', 'IT')
             .eq('is_active', true);
         if (error) throw error;
-        const recipients = [...new Set((data || []).map(row => (row.email || '').trim().toLowerCase()).filter(Boolean))];
+        // Active IT department employees, official company addresses only (no personal emails).
+        const recipients = [...new Set((data || []).map(row => (row.email || '').trim().toLowerCase()).filter(e => e.endsWith(OFFICIAL_EMAIL_DOMAIN)))];
         if (!recipients.length) {
             console.warn('[onboardingEmails] IT notification skipped: no active IT email recipients');
             return;

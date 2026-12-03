@@ -3,7 +3,7 @@
 
 const PAID_LEAVE_ELIGIBILITY_MONTHS = 3;
 const MONTHLY_ACCRUAL_RATE = 2;
-const COMP_OFF_EXPIRY_DAYS = 45;
+const COMP_OFF_EXPIRY_DAYS = 90;
 
 // Leave types that draw from the pooled accrual balance (gated by eligibility, deducted on approval).
 const PAID_LEAVE_TYPES = ['Annual', 'Sick', 'Personal', 'Maternity', 'Paternity', 'Bereavement'];

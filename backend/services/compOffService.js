@@ -17,7 +17,7 @@ class CompOffService {
     }
 
     /**
-     * Get expiry date: holiday_date + 45 days
+     * Get expiry date: holiday_date + 90 days
      */
     static getExpiryDate(holidayDateStr) {
         const d = new Date(holidayDateStr);
@@ -51,7 +51,7 @@ class CompOffService {
     /**
      * Earn comp-off for working on holiday
      * Uses comp_off_earnings table (actual DB table)
-     * Expiry is tracked via created_at + 45 days (since no expiry_date column)
+     * Expiry is tracked via created_at + 90 days (since no expiry_date column)
      */
     static async earnCompOff(employee_id, holiday_date, holiday_name, worked_hours) {
         try {
@@ -109,7 +109,7 @@ class CompOffService {
 
     /**
      * Get available (non-expired, non-used) comp-offs for employee
-     * Expiry = attendance_date + 45 days
+     * Expiry = attendance_date + 90 days
      */
     static async getAvailableCompOffs(employee_id) {
         try {
@@ -124,7 +124,7 @@ class CompOffService {
 
             if (error) throw error;
 
-            // Filter: only those within 45 days of holiday date
+            // Filter: only those within 90 days of holiday date
             return (data || []).filter(c => {
                 const expiry = this.getExpiryDate(c.attendance_date);
                 return expiry >= today;
@@ -251,7 +251,7 @@ class CompOffService {
     }
 
     /**
-     * Expire comp-offs older than 45 days (called by cron)
+     * Expire comp-offs older than 90 days (called by cron)
      * Since no expiry_date column, we calculate from attendance_date
      */
     static async expireCompOffs() {
@@ -266,7 +266,7 @@ class CompOffService {
 
             if (error) throw error;
 
-            // Find expired ones (attendance_date + 45 days < today)
+            // Find expired ones (attendance_date + 90 days < today)
             const expired = (unused || []).filter(c => {
                 const expiry = this.getExpiryDate(c.attendance_date);
                 return expiry < today;

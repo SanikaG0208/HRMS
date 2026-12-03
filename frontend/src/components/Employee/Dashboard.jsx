@@ -288,7 +288,12 @@ const EmployeeDashboard = () => {
     clockOutPreview?.is_clocked_in &&
     clockOutPreview.status_if_clocked_out_now !== 'present'
   );
-  const canUseClock = !networkBlocked && (user?.role === 'housekeeper' || !isMobileDevice);
+  // HR / Admin staff (by role, or an "HR Executive" designation on a normal employee account)
+  // may clock in/out from a phone; everyone else must use a desktop. Housekeepers are governed
+  // by the network gate instead of the device check.
+  const canClockFromPhone = ['housekeeper', 'hr', 'admin', 'sub_admin'].includes(user?.role)
+    || /\bhr\b/i.test(employee?.designation || '');
+  const canUseClock = !networkBlocked && (canClockFromPhone || !isMobileDevice);
 
   return (
     <main className="hrms-employee-dashboard employee-dashboard-minimal">
