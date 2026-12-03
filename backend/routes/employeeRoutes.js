@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { payFieldsChanged, regenerateOpenSlips } = require('../services/salarySlipRegenService');
+const { ASSIGNABLE_EMPLOYEE_ROLES } = require('../config/roleGroups');
 const supabase = require('../config/supabase');
 const multer = require('multer');
 const path = require('path');
@@ -764,7 +765,7 @@ router.patch('/:id/role', verifyToken, isAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const { role } = req.body;
-        const validRoles = ['admin', 'sub_admin', 'manager', 'employee', 'desktop_support', 'finance', 'hr', 'housekeeper'];
+        const validRoles = ASSIGNABLE_EMPLOYEE_ROLES;
         if (!validRoles.includes(role)) {
             return res.status(400).json({ success: false, message: `Invalid role. Must be one of: ${validRoles.join(', ')}` });
         }
@@ -1117,7 +1118,7 @@ router.put('/:id', verifyToken, isAdminOrDesktopSupport, async (req, res) => {
             delete updates.role;
         }
         if ('role' in updates) {
-            const validRoles = ['admin', 'sub_admin', 'manager', 'employee', 'desktop_support', 'finance', 'hr', 'housekeeper'];
+            const validRoles = ASSIGNABLE_EMPLOYEE_ROLES;
             if (!validRoles.includes(updates.role)) {
                 return res.status(400).json({ success: false, message: 'Invalid role value' });
             }

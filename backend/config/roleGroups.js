@@ -14,8 +14,18 @@ const TEAM_LEADER_ROLES = ['manager'];
 const HR_ROLES          = ['hr'];
 const ADMIN_ROLES       = ['admin'];
 
+// HR Executive Admin: the Team Leader of the Housekeeping team. Stored in employees.role as
+// 'hr_executive_admin', but every permission check in the app (backend and frontend) is written
+// against 'manager' (TL), which is already scoped to the people who report to that person. So
+// the session (JWT + login response) carries the effective role 'manager' and the real role in
+// `roleKey` — see effectiveRole(). Housekeepers whose reporting_manager is this person are
+// therefore their whole team, with the same powers a TL has over a team.
+const HR_EXECUTIVE_ADMIN_ROLE = 'hr_executive_admin';
+const EFFECTIVE_ROLE = { [HR_EXECUTIVE_ADMIN_ROLE]: 'manager' };
+const effectiveRole = (role) => EFFECTIVE_ROLE[role] || role;
+
 // Every value employees.role may hold. Same list PUT /:id and PATCH /:id/role validate against.
-const ASSIGNABLE_EMPLOYEE_ROLES = ['admin', 'sub_admin', 'manager', 'employee', 'desktop_support', 'finance', 'hr', 'housekeeper'];
+const ASSIGNABLE_EMPLOYEE_ROLES = ['admin', 'sub_admin', 'manager', 'employee', 'desktop_support', 'finance', 'hr', 'housekeeper', HR_EXECUTIVE_ADMIN_ROLE];
 // The role every new account gets unless an authorized caller assigns another.
 const DEFAULT_EMPLOYEE_ROLE = 'employee';
 // Roles allowed to give an account any role other than the default. This is the set already
@@ -27,6 +37,8 @@ module.exports = {
     TEAM_LEADER_ROLES,
     HR_ROLES,
     ADMIN_ROLES,
+    HR_EXECUTIVE_ADMIN_ROLE,
+    effectiveRole,
     ASSIGNABLE_EMPLOYEE_ROLES,
     DEFAULT_EMPLOYEE_ROLE,
     ROLE_ASSIGNER_ROLES,
