@@ -1,6 +1,7 @@
 const { v4: uuidv4 } = require('uuid');
+const { getCycleDates } = require('../config/payrollCycle');
 const supabase = require('../config/supabase');
-const { COMP_OFF_EXPIRY_DAYS } = require('../config/leavePolicy');
+const { COMP_OFF_EXPIRY_DAYS, getEligibleFromDate } = require('../config/leavePolicy');
 const { holidays } = require('../data/holidays');
 const {
     // normalizeName,
@@ -2158,8 +2159,13 @@ exports.getEmployeeAttendanceCount = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
+        // Current PAYROLL cycle (26th → 25th), the same range the Attendance page cards and
+        // payroll use — not the calendar month, which made the Dashboard disagree with them.
         const today = nowIST().split(' ')[0];
-        const monthStart = `${today.slice(0, 7)}-01`;
+        const [ty, tm, td] = today.split('-').map(Number);
+        const cycleEndMonth = td >= 26 ? tm + 1 : tm;
+        const cycle = getCycleDates(cycleEndMonth > 12 ? 1 : cycleEndMonth, cycleEndMonth > 12 ? ty + 1 : ty);
+        const monthStart = cycle.startDateStr;
         const countAttendanceRows = async (filters) => {
             let query = supabase
                 .from('attendance')
@@ -2199,6 +2205,7 @@ exports.getEmployeeAttendanceCount = async (req, res) => {
                 on_leave: onLeave + markedLeave + leaveTypes,
                 half_day: halfDay,
             },
+            cycle: { start: cycle.startDateStr, end: cycle.endDateStr },
         });
     } catch (error) {
         console.error('Error fetching employee attendance count:', error);
@@ -2482,33 +2489,16 @@ exports.getCompOffHistory = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
-        const { data, error } = await supabase
-            .from('comp_off_earnings')
-            .select('*')
-            .eq('employee_id', employee_id)
-            .order('attendance_date', { ascending: false });
+        // Statuses come from the shared ledger (oldest earnings are the ones consumed by
+        // Comp-Off leave), so History, balance and totals always agree.
+        const CompOffService = require('../services/compOffService');
+        const ledger = await CompOffService.getLedger(employee_id);
+        const earnings = ledger.rows
+            .map(item => ({ ...item, earned_date: item.attendance_date, validity_days: COMP_OFF_EXPIRY_DAYS }))
+            .sort((x, y) => String(y.attendance_date).localeCompare(String(x.attendance_date)));
+        const totals = { earned: ledger.earned, used: ledger.used, expired: ledger.expired, available: ledger.available };
 
-        if (error) throw error;
-
-        // Add expiry_date (attendance_date + COMP_OFF_EXPIRY_DAYS) and status to each record
-        const today = new Date().toISOString().split('T')[0];
-        const earnings = (data || []).map(item => {
-            const d = new Date(item.attendance_date);
-            d.setDate(d.getDate() + COMP_OFF_EXPIRY_DAYS);
-            const expiry_date = d.toISOString().split('T')[0];
-            const days_remaining = Math.max(0, Math.ceil((new Date(expiry_date) - new Date(today)) / 86400000));
-            const status = item.is_used ? 'used' : (expiry_date < today ? 'expired' : 'available');
-            return {
-                ...item,
-                earned_date: item.attendance_date,
-                expiry_date,
-                validity_days: COMP_OFF_EXPIRY_DAYS,
-                days_remaining: status === 'available' ? days_remaining : 0,
-                status
-            };
-        });
-
-        res.json({ success: true, earnings });
+        res.json({ success: true, earnings, totals });
     } catch (error) {
         console.error('Error fetching comp-off history:', error);
         res.status(500).json({ success: false, message: 'Failed to fetch comp-off history', error: error.message });
@@ -3823,13 +3813,9 @@ exports.adminMarkAttendance = async (req, res) => {
         const currentYear = new Date().getFullYear();
 
         // Paid leave balance from leave_balance table
-        const { data: leaveBal } = await supabase
-            .from('leave_balance')
-            .select('current_balance')
-            .eq('employee_id', employee_id)
-            .eq('leave_year', currentYear)
-            .maybeSingle();
-        const paidLeaveBalance = parseFloat(leaveBal?.current_balance || 0);
+        // Fresh figure, not the leave_balance cache (can lag by a month of accrual).
+        const { getPaidLeaveBalance } = require('../services/leaveBalanceService');
+        const paidLeaveBalance = (await getPaidLeaveBalance(employee_id)).available;
         const compOffBalance   = parseFloat(employee.comp_off_balance || 0);
 
         // ── Backend validation for balance ───────────────────────────────────
