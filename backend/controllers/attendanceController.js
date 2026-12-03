@@ -1,5 +1,6 @@
 const { v4: uuidv4 } = require('uuid');
 const supabase = require('../config/supabase');
+const { COMP_OFF_EXPIRY_DAYS } = require('../config/leavePolicy');
 const { holidays } = require('../data/holidays');
 const {
     // normalizeName,
@@ -2489,16 +2490,21 @@ exports.getCompOffHistory = async (req, res) => {
 
         if (error) throw error;
 
-        // Add expiry_date (attendance_date + 45 days) and status to each record
+        // Add expiry_date (attendance_date + COMP_OFF_EXPIRY_DAYS) and status to each record
         const today = new Date().toISOString().split('T')[0];
         const earnings = (data || []).map(item => {
             const d = new Date(item.attendance_date);
-            d.setDate(d.getDate() + 45);
+            d.setDate(d.getDate() + COMP_OFF_EXPIRY_DAYS);
             const expiry_date = d.toISOString().split('T')[0];
+            const days_remaining = Math.max(0, Math.ceil((new Date(expiry_date) - new Date(today)) / 86400000));
+            const status = item.is_used ? 'used' : (expiry_date < today ? 'expired' : 'available');
             return {
                 ...item,
+                earned_date: item.attendance_date,
                 expiry_date,
-                status: item.is_used ? 'used' : (expiry_date < today ? 'expired' : 'available')
+                validity_days: COMP_OFF_EXPIRY_DAYS,
+                days_remaining: status === 'available' ? days_remaining : 0,
+                status
             };
         });
 

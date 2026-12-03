@@ -37,6 +37,7 @@ import { getSharedEmployeeProfile, invalidateSharedEmployeeProfile } from '../..
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 import HolidayCalendar from './HolidayCalendar';
+import SalarySlipView from '../Common/SalarySlipView';
 import './Profile.css';
 import { useNavigate } from 'react-router-dom';
 
@@ -97,6 +98,8 @@ const Profile = () => {
     const [imageError, setImageError] = useState(false);
     const [activeTab, setActiveTab] = useState('personal');
     const [documentCount, setDocumentCount] = useState(0);
+    const [documents, setDocuments] = useState({});
+    const [latestSlip, setLatestSlip] = useState(null);
     const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
     useEffect(() => {
@@ -106,6 +109,7 @@ const Profile = () => {
             fetchCompOffHistory();
             fetchLeaveRequests();
             fetchDocumentCount();
+            fetchLatestSlip();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user?.employeeId]);
@@ -117,6 +121,8 @@ const Profile = () => {
             fetchEmployeeProfile();
             fetchLeaveBalance();
             fetchCompOffHistory();
+            fetchDocumentCount();
+            fetchLatestSlip();
             clearEmployeeUpdate();
             showNotification('Your profile has been updated!', 'info');
         }
@@ -168,11 +174,34 @@ const Profile = () => {
         }
     };
 
+    const fetchLatestSlip = async () => {
+        try {
+            const response = await axios.get(API_ENDPOINTS.SALARY_EMPLOYEE(user?.employeeId));
+            setLatestSlip((response.data?.salarySlips || [])[0] || null);
+        } catch (error) {
+            console.error('Error fetching latest salary slip:', error);
+        }
+    };
+
+    const DocLink = ({ label, url }) => (
+        <div className="pf-detail-row">
+            <span className="text-muted">{label}</span>
+            {url ? (
+                <a className="fw-semibold text-end" href={url} target="_blank" rel="noopener noreferrer">
+                    <FaFileAlt className="me-1" size={12} />View
+                </a>
+            ) : (
+                <span className="fw-semibold text-end text-muted">Not uploaded</span>
+            )}
+        </div>
+    );
+
     const fetchDocumentCount = async () => {
         try {
             const response = await axios.get(API_ENDPOINTS.EMPLOYEE_DOCUMENTS(user?.employeeId));
             const docs = Object.values(response.data).filter(v => v && v !== 'null' && v !== '');
             setDocumentCount(docs.length);
+            setDocuments(response.data || {});
         } catch (error) {
             console.error('Error fetching document count:', error);
         }
@@ -773,6 +802,12 @@ const Profile = () => {
                             ))}
                         </div>
                     </Col>
+                    <Col xs={12}>
+                        <div className="pf-info-note small text-muted">
+                            <FaInfoCircle className="me-1" size={12} />
+                            Comp-Off must be availed within {compOffHistory[0]?.validity_days || 90} days of the date it was earned; unused days expire after that.
+                        </div>
+                    </Col>
                     <Col md={12}>
                         <div className="pf-card">
                             <div className="pf-card-header pf-flex-header">
@@ -793,10 +828,11 @@ const Profile = () => {
                                             <thead className="bg-light sticky-top" style={{ top: 0, zIndex: 10 }}>
                                                 <tr>
                                                     <th className="small text-dark">Sr No</th>
-                                                    <th className="small text-dark">Holiday Date</th>
+                                                    <th className="small text-dark">Earned On</th>
                                                     <th className="small text-dark">Holiday</th>
                                                     <th className="small text-dark">Hours Worked</th>
                                                     <th className="small text-dark">Expires On</th>
+                                                    <th className="small text-dark">Days Left</th>
                                                     <th className="small text-dark">Status</th>
                                                 </tr>
                                             </thead>
@@ -804,7 +840,7 @@ const Profile = () => {
                                                 {compOffHistory.map((item, index) => (
                                                     <tr key={item.id || index}>
                                                         <td className="small">{index + 1}</td>
-                                                        <td className="small">{formatDate(item.attendance_date)}</td>
+                                                        <td className="small">{formatDate(item.earned_date || item.attendance_date)}</td>
                                                         <td className="small">
                                                             <span className="pf-pill pf-pill-neutral">
                                                                 {item.holiday_name}
@@ -813,6 +849,9 @@ const Profile = () => {
                                                         <td className="small">{item.hours_worked == null || item.hours_worked === '' ? '—' : `${item.hours_worked} hrs`}</td>
                                                         <td className="small">
                                                             {item.expiry_date ? formatDate(item.expiry_date) : '-'}
+                                                        </td>
+                                                        <td className="small">
+                                                            {item.status === 'available' ? `${item.days_remaining ?? '-'} day(s)` : '—'}
                                                         </td>
                                                         <td className="small">
                                                             {item.status === 'used' ? (
@@ -896,6 +935,9 @@ const Profile = () => {
                                         <SensitiveValue value={employee.aadhar_number} label="Aadhaar number" fallback="Not Provided" />
                                     </span>
                                 </div>
+                                <DocLink label="Aadhaar card" url={documents.aadhar_card} />
+                                <DocLink label="PAN card" url={documents.pan_card} />
+                                <DocLink label="Bank proof" url={documents.bank_proof} />
                                 </div>
                             </Col>
                         </Row>
@@ -928,6 +970,26 @@ const Profile = () => {
                             </Col>
                         </Row>
                     </div>
+                    <div className="p-3 pt-0">
+                        <h3 className="pf-group-title">
+                            Latest salary slip{latestSlip ? ` — ${new Date(latestSlip.year, latestSlip.month - 1).toLocaleString('en-US', { month: 'long', year: 'numeric' })}` : ''}
+                        </h3>
+                        {latestSlip ? (
+                            <>
+                                <SalarySlipView slip={latestSlip} employee={employee} />
+                                <div className="mt-2">
+                                    <button className="pf-btn-outline" onClick={() => navigate('/salary-slip')}>
+                                        View all slips / download
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            <p className="text-muted small mb-2">No salary slip has been generated yet.</p>
+                        )}
+                        {documents.salary_slip && (
+                            <DocLink label="Uploaded salary slip" url={documents.salary_slip} />
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -953,6 +1015,12 @@ const Profile = () => {
                                 <p className="text-muted small mb-0">No contract policy found</p>
                             </div>
                         )}
+                        <div className="mt-3">
+                            <h3 className="pf-group-title">Documents</h3>
+                            <DocLink label="Employment contract" url={documents.contract_document} />
+                            <DocLink label="Offer letter" url={documents.offer_letter} />
+                            <DocLink label="Appointment letter" url={documents.appointment_letter} />
+                        </div>
                     </div>
                 </div>
             )}
