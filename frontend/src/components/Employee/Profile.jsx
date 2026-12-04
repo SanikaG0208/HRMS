@@ -86,6 +86,7 @@ const Profile = () => {
         comp_off_balance: '0',
         total_comp_off_earned: '0',
         total_comp_off_used: '0',
+        total_comp_off_expired: '0',
         completed_months_in_year: 0,
         message: '',
         is_eligible: false,
@@ -794,6 +795,7 @@ const Profile = () => {
                                 ['Available balance', leaveBalance.comp_off_balance],
                                 ['Total earned', leaveBalance.total_comp_off_earned],
                                 ['Total used', leaveBalance.total_comp_off_used],
+                                ['Expired', leaveBalance.total_comp_off_expired],
                             ].map(([label, value]) => (
                                 <div className="pf-stat-box" key={label}>
                                     <span className="pf-overview-label">{label}</span>
@@ -805,9 +807,18 @@ const Profile = () => {
                     <Col xs={12}>
                         <div className="pf-info-note small text-muted">
                             <FaInfoCircle className="me-1" size={12} />
-                            Comp-Off must be availed within {compOffHistory[0]?.validity_days || 90} days of the date it was earned; unused days expire after that.
+                            Comp-Off must be availed within {compOffHistory[0]?.validity_days || 90} days of the date it was earned (or of the end of your probation, if earned during it); unused days expire after that.
                         </div>
                     </Col>
+                    {leaveBalance.is_eligible === false && (
+                        <Col xs={12}>
+                            <Alert variant="warning" className="small mb-0">
+                                <FaExclamationTriangle className="me-1" size={12} />
+                                You are on probation{leaveBalance.eligible_from_date ? ` (eligible from ${formatDate(leaveBalance.eligible_from_date)})` : ''}.
+                                Comp-Off earned now is recorded here, but you can't apply for it until probation is complete. Check the expiry dates below.
+                            </Alert>
+                        </Col>
+                    )}
                     <Col md={12}>
                         <div className="pf-card">
                             <div className="pf-card-header pf-flex-header">
@@ -829,7 +840,7 @@ const Profile = () => {
                                                 <tr>
                                                     <th className="small text-dark">Sr No</th>
                                                     <th className="small text-dark">Earned On</th>
-                                                    <th className="small text-dark">Holiday</th>
+                                                    <th className="small text-dark">Holiday / Day</th>
                                                     <th className="small text-dark">Hours Worked</th>
                                                     <th className="small text-dark">Expires On</th>
                                                     <th className="small text-dark">Days Left</th>
@@ -872,7 +883,7 @@ const Profile = () => {
                                         <FaTrophy size={50} className="text-muted mb-3 opacity-50" />
                                         <h6 className="text-muted">No Comp-Off earnings yet</h6>
                                         <p className="text-muted small mb-0">
-                                            Work on holidays to earn Comp-Off days!
+                                            Work 9+ hours on a holiday, Saturday or Sunday to earn a Comp-Off day.
                                         </p>
                                     </div>
                                 )}
@@ -1029,7 +1040,7 @@ const Profile = () => {
 
             {/* Holiday Calendar */}
             <div className="mt-3">
-                <HolidayCalendar employeeRegion={employee.region || 'All'} />
+                <HolidayCalendar employeeRegion="All" />
             </div>
         </div>
     );

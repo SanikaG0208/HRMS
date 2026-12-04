@@ -637,6 +637,7 @@ const EditEmployee = () => {
                                             <option value="desktop_support">Desktop Support</option>
                                             <option value="finance">Finance</option>
                                             <option value="housekeeper">Housekeeper</option>
+                                            <option value="hr_executive_admin">HR Executive Admin</option>
                                         </Form.Select>
                                     </Form.Group>
                                 </Col>

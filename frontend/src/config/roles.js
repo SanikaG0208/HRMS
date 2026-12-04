@@ -10,10 +10,18 @@ export const ROLE_LABELS = {
   desktop_support: 'Desktop Support',
   hr:              'HR',
   housekeeper:     'Housekeeper',
+  hr_executive_admin: 'HR Executive Admin',
 };
 
 /** Returns the display label for a role key. Falls back to the raw key. */
 export const getRoleLabel = (role) => ROLE_LABELS[role] ?? role ?? '';
+
+/**
+ * HR Executive Admin signs in with the effective role 'manager' (so every TL screen and
+ * permission works for them) and carries the real role in `roleKey`. This is the label to show
+ * wherever the TL label would otherwise appear.
+ */
+export const TL_LABEL = (user) => (user?.roleKey === 'hr_executive_admin' ? 'HR Executive Admin' : 'TL');
 
 /** All selectable roles for dropdowns (shown to admins). */
 export const ROLE_OPTIONS = [
@@ -24,4 +32,5 @@ export const ROLE_OPTIONS = [
   { value: 'hr',                label: 'HR' },
   { value: 'desktop_support',  label: 'Desktop Support' },
   { value: 'housekeeper',      label: 'Housekeeper' },
+  { value: 'hr_executive_admin', label: 'HR Executive Admin' },
 ];

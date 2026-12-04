@@ -25,6 +25,7 @@ const passwordLimiter = rateLimit({
 });
 
 const JWT_SECRET = process.env.JWT_SECRET;
+const { effectiveRole } = require('../config/roleGroups');
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || (JWT_SECRET ? JWT_SECRET + '_refresh' : undefined);
 
 if (!JWT_SECRET) {
@@ -130,7 +131,7 @@ router.post('/login', loginLimiter, async (req, res) => {
         // This keeps login working everywhere while the dashboard hides the Clock In/Out
         // button and shows a message when the device isn't on an approved network.
 
-        const payload = { id: user.id, email: user.email, role: user.role || 'employee', employeeId: user.employee_id };
+        const payload = { id: user.id, email: user.email, role: effectiveRole(user.role || 'employee'), employeeId: user.employee_id };
         const { accessToken, refreshToken } = generateTokens(payload);
 
         // Best-effort — powers the Admin "Inactive Logins" report (employees.last_login_at).
@@ -147,7 +148,8 @@ router.post('/login', loginLimiter, async (req, res) => {
             user: {
                 id: user.id,
                 email: user.email,
-                role: user.role || 'employee',
+                role: effectiveRole(user.role || 'employee'),
+                roleKey: user.role || 'employee',
                 employeeId: user.employee_id,
                 firstName: user.first_name,
                 lastName: user.last_name,
@@ -198,7 +200,7 @@ router.post('/refresh', async (req, res) => {
         if (data.is_active === false) return res.status(403).json({ success: false, message: 'Account deactivated' });
 
         user = data;
-        const payload = { id: user.id, email: user.email, role: user.role || 'employee', employeeId: user.employee_id };
+        const payload = { id: user.id, email: user.email, role: effectiveRole(user.role || 'employee'), employeeId: user.employee_id };
         const { accessToken, refreshToken: newRefreshToken } = generateTokens(payload);
 
         // A silent token refresh means the employee still has the app open and active —
@@ -215,7 +217,8 @@ router.post('/refresh', async (req, res) => {
             user: {
                 id: user.id,
                 email: user.email,
-                role: user.role || 'employee',
+                role: effectiveRole(user.role || 'employee'),
+                roleKey: user.role || 'employee',
                 employeeId: user.employee_id,
                 firstName: user.first_name,
                 lastName: user.last_name,
@@ -284,7 +287,8 @@ router.post('/verify', async (req, res) => {
             user: {
                 id: user.id,
                 email: user.email,
-                role: user.role || decoded.role || 'employee',
+                role: effectiveRole(user.role || decoded.role || 'employee'),
+                roleKey: user.role || decoded.role || 'employee',
                 employeeId: user.employee_id,
                 firstName: user.first_name,
                 lastName: user.last_name,

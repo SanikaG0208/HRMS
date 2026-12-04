@@ -124,7 +124,7 @@ router.get('/managers/list', verifyToken, async (req, res) => {
         const { data, error } = await supabase
             .from('employees')
             .select('employee_id, first_name, last_name, designation, department, role')
-            .eq('role', 'manager')
+            .in('role', ['manager', 'hr_executive_admin'])
             .eq('is_active', true)
             .order('first_name');
         if (error) throw error;

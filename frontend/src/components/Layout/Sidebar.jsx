@@ -1,3 +1,4 @@
+import { TL_LABEL } from '../../config/roles';
 import React, { useState, useEffect, useCallback } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -155,7 +156,7 @@ const Sidebar = () => {
             <div className="hrms-sidebar__logo-text">
               <div className="hrms-sidebar__logo-title">HRMS Portal</div>
               <div className="hrms-sidebar__logo-sub">
-                {user?.role === 'admin' ? 'Admin Dashboard' : user?.role === 'hr' ? 'HR Dashboard' : user?.role === 'sub_admin' ? 'Manager Dashboard' : user?.role === 'desktop_support' ? 'Desktop Support' : user?.role === 'manager' ? 'TL Dashboard' : user?.role === 'finance' ? 'Finance Dashboard' : user?.role === 'housekeeper' ? 'Housekeeper Dashboard' : 'Employee Dashboard'}
+                {user?.role === 'admin' ? 'Admin Dashboard' : user?.role === 'hr' ? 'HR Dashboard' : user?.role === 'sub_admin' ? 'Manager Dashboard' : user?.role === 'desktop_support' ? 'Desktop Support' : user?.role === 'manager' ? (user?.roleKey === 'hr_executive_admin' ? 'HR Executive Admin Dashboard' : 'TL Dashboard') : user?.role === 'finance' ? 'Finance Dashboard' : user?.role === 'housekeeper' ? 'Housekeeper Dashboard' : 'Employee Dashboard'}
               </div>
             </div>
           )}
@@ -304,7 +305,7 @@ const Sidebar = () => {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="hrms-sidebar__user-name">{employeeName}</div>
                 <div className="hrms-sidebar__user-role">
-                  {user?.role === 'admin' ? 'Admin' : user?.role === 'hr' ? 'HR' : user?.role === 'sub_admin' ? 'Manager' : user?.role === 'desktop_support' ? 'Desktop Support' : user?.role === 'manager' ? 'TL' : user?.role === 'finance' ? 'Finance' : user?.role === 'housekeeper' ? 'Housekeeper' : `ID: ${user?.employeeId}`}
+                  {user?.role === 'admin' ? 'Admin' : user?.role === 'hr' ? 'HR' : user?.role === 'sub_admin' ? 'Manager' : user?.role === 'desktop_support' ? 'Desktop Support' : user?.role === 'manager' ? TL_LABEL(user) : user?.role === 'finance' ? 'Finance' : user?.role === 'housekeeper' ? 'Housekeeper' : `ID: ${user?.employeeId}`}
                 </div>
               </div>
               <button className="hrms-logout-btn" onClick={logout} title="Logout">

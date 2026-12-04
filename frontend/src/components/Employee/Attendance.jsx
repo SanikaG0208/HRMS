@@ -380,6 +380,16 @@ const Attendance = () => {
     return 'present';
   };
 
+  // An open record (clock-in, no clock-out) on an earlier date is only "Missed" once it has
+  // been open for 15h — the same limit the backend uses (closeStaleOpenAttendance /
+  // getMissedClockOuts). Before that it is a shift that crossed midnight and is still running.
+  const MISSED_AFTER_MINUTES = 15 * 60;
+  const isMissedClockOut = (record) => {
+    const clockIn = record.clock_in_ist || record.clock_in;
+    if (!clockIn || record.clock_out) return false;
+    return calculateTotalMinutesFixed(clockIn, nowIST()) >= MISSED_AFTER_MINUTES;
+  };
+
   // Shared "premium" pill renderer — same STATUS_PILL colors used on the Admin and Manager
   // attendance tables, so this employee's own history looks consistent with everywhere else.
   const statusPill = (key, label, icon) => (
@@ -462,9 +472,11 @@ const Attendance = () => {
       return statusPill('present', 'Present', <FaCheckCircle size={10} />);
     }
 
-    // Clock in but no clock out (not today = missed)
+    // Clock in but no clock out on an earlier date: still running (crossed midnight) until
+    // the 15h limit, "Missed" only after it.
     if (record.clock_in && !record.clock_out) {
-      return statusPill('absent', 'Missed CO', <FaExclamationTriangle size={10} />);
+      if (isMissedClockOut(record)) return statusPill('absent', 'Missed CO', <FaExclamationTriangle size={10} />);
+      return statusPill('working', 'Working', <span style={{ fontSize: 8 }}>●</span>);
     }
 
     return statusPill('not_clocked', 'Not Clocked', <FaClock size={10} />);
@@ -1025,7 +1037,9 @@ const Attendance = () => {
           // Check if the attendance date is from a previous day but still active
           // Show (Missed) only if the employee hasn't clocked out yet
           if (!clockOutValue) {
-            totalHoursDisplay = `${hours}h ${minutes}m (Missed)`;
+            totalHoursDisplay = totalMinutes >= MISSED_AFTER_MINUTES
+              ? `${hours}h ${minutes}m (Missed)`
+              : `${hours}h ${minutes}m`;
           } else {
             totalHoursDisplay = `${hours}h ${minutes}m`;
           }
@@ -1331,7 +1345,7 @@ const Attendance = () => {
             } else if (clockInValue && !clockOutValue && !isToday) {
               const totalMinutes = calculateTotalMinutesFixed(clockInValue, nowIST());
               const h = Math.floor(totalMinutes / 60), m = Math.round(totalMinutes % 60);
-              totalHoursDisplay = `${h}h ${m}m (Missed)`;
+              totalHoursDisplay = totalMinutes >= MISSED_AFTER_MINUTES ? `${h}h ${m}m (Missed)` : `${h}h ${m}m`;
               totalHours = totalMinutes / 60;
               if (!displayStatus) displayStatus = 'working';
             }
@@ -2540,8 +2554,10 @@ const Attendance = () => {
                                   <span className="text-nowrap" style={{ color: DA.primaryGreen, fontWeight: 600 }}>{formatTimeIST(record.clock_out)}</span>
                                 ) : record.clock_in && isToday ? (
                                   <span style={{ color: DA.secondary }}>--</span>
-                                ) : record.clock_in && !record.clock_out && !isToday ? (
+                                ) : record.clock_in && !record.clock_out && !isToday && isMissedClockOut(record) ? (
                                   <span className="da-badge d-inline-flex align-items-center text-nowrap" style={{ ...STATUS_PILL.absent, borderRadius: 999, padding: '3px 10px', fontSize: 11, fontWeight: 600 }}>Missed</span>
+                                ) : record.clock_in && !record.clock_out && !isToday ? (
+                                  <span style={{ color: DA.secondary }}>--</span>
                                 ) : (
                                   <span style={{ color: DA.secondary }}>---</span>
                                 )}
@@ -2552,14 +2568,14 @@ const Attendance = () => {
                                 ) : record.total_hours_display ? (
                                   <span className="text-nowrap">
                                     {record.total_hours_display}
-                                    {record.clock_in && !record.clock_out && !record.is_regularized && !record.isToday && (
+                                    {record.clock_in && !record.clock_out && !record.is_regularized && !record.isToday && isMissedClockOut(record) && (
                                       <span className="text-danger ms-1" style={{ fontSize: '10px' }}>(Missed)</span>
                                     )}
                                   </span>
                                 ) : record.total_hours ? (
                                   <span className="text-nowrap">
                                     {record.total_hours.toFixed(1)}h
-                                    {record.clock_in && !record.clock_out && !record.is_regularized && !record.isToday && (
+                                    {record.clock_in && !record.clock_out && !record.is_regularized && !record.isToday && isMissedClockOut(record) && (
                                       <span className="text-danger ms-1" style={{ fontSize: '10px' }}>(Missed)</span>
                                     )}
                                   </span>
