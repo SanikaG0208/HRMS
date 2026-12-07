@@ -31,14 +31,16 @@ function dateRange(startDate, endDate) {
 async function upsertAttendanceRow(employee_id, attendance_date, attendanceType) {
     const { data: existing, error: readError } = await supabase
         .from('attendance')
-        .select('id, clock_in')
+        .select('id, clock_in, status')
         .eq('employee_id', employee_id)
         .eq('attendance_date', attendance_date)
         .maybeSingle();
 
     if (readError) throw readError;
-    // Never overwrite a day that already has a real clock-in.
-    if (existing && existing.clock_in) return;
+    // Never overwrite a day the employee actually worked (present / half-day / still
+    // working). A clock-in row that was judged Absent (e.g. worked under the minimum
+    // hours) is the one case approved leave must win over — otherwise it stays Absent.
+    if (existing && existing.clock_in && existing.status !== 'absent') return;
 
     const payload = {
         employee_id,

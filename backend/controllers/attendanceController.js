@@ -2930,8 +2930,8 @@ exports.getTeamAttendanceReport = async (req, res) => {
             .select('*')
             .in('employee_id', targetEmployees.map(emp => emp.employee_id))
             .eq('status', 'approved')
-            .gte('start_date', startDate)
-            .lte('end_date', endDate);
+            .lte('start_date', endDate)
+            .gte('end_date', startDate);
 
         if (leaveError) console.error('Error fetching leaves:', leaveError);
 
