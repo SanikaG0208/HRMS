@@ -1,3 +1,4 @@
+const { getPaidLeaveBalance, getCalendarOnlyPaidLeaveCounts } = require('../services/leaveBalanceService');
 const supabase = require('../config/supabase');
 const { sendLeaveStatusEmail, sendLeaveAppliedEmail } = require('../services/emailService');
 const { HR_ROLES } = require('../config/roleGroups');
@@ -49,37 +50,15 @@ const getManualPaidAdjustmentTotal = async (employee_id, leave_year) => {
 // from `leaves` alone (unchanged), overwrites leave_balance.current_balance with that stale
 // number, and the deduction adminMarkAttendance just wrote is erased instantly.
 const getAttendancePaidLeaveCount = async (employee_id, leave_year) => {
-    const { data, error } = await supabase
-        .from('attendance')
-        .select('id')
-        .eq('employee_id', employee_id)
-        .eq('attendance_type', 'paid_leave')
-        .gte('attendance_date', `${leave_year}-01-01`)
-        .lte('attendance_date', `${leave_year}-12-31`);
-    if (error) {
-        if (/does not exist|schema cache/i.test(error.message || '')) return 0;
-        throw error;
-    }
-    return (data || []).length;
+    // Calendar-only days: a paid-leave request's own attendance rows are excluded (they're
+    // already counted via `leaves`) — see leaveBalanceService.getCalendarOnlyPaidLeaveCounts.
+    const counts = await getCalendarOnlyPaidLeaveCounts(leave_year, employee_id);
+    return counts[employee_id] || 0;
 };
 
 // Bulk version of getAttendancePaidLeaveCount, for getLeaveBalanceBulk — one query for every
 // employee instead of N. Returns { [employee_id]: countOfCalendarMarkedPaidLeaveDays }.
-const getAttendancePaidLeaveCountsBulk = async (leave_year) => {
-    const { data, error } = await supabase
-        .from('attendance')
-        .select('employee_id')
-        .eq('attendance_type', 'paid_leave')
-        .gte('attendance_date', `${leave_year}-01-01`)
-        .lte('attendance_date', `${leave_year}-12-31`);
-    if (error) {
-        if (/does not exist|schema cache/i.test(error.message || '')) return {};
-        throw error;
-    }
-    const counts = {};
-    (data || []).forEach(r => { counts[r.employee_id] = (counts[r.employee_id] || 0) + 1; });
-    return counts;
-};
+const getAttendancePaidLeaveCountsBulk = (leave_year) => getCalendarOnlyPaidLeaveCounts(leave_year);
 
 // Same as above, but for every employee at once — one query instead of N, for
 // getLeaveBalanceBulk. Returns { [employee_id]: totalAdjustmentDays }.
@@ -120,7 +99,8 @@ exports.getLeaveBalance = async (req, res) => {
         const today = new Date();
         const todayStr = today.toISOString().split('T')[0];
         const CompOffService = require('../services/compOffService');
-        const actualCompOffBalance = await CompOffService.getValidCompOffCount(employee_id);
+        const compOffLedger = await CompOffService.getLedger(employee_id);
+        const actualCompOffBalance = compOffLedger.available;
 
         // Sync employees table only on a real mismatch.
         // Coerce both sides to Number — Supabase can return `numeric` columns as
@@ -263,6 +243,9 @@ exports.getLeaveBalance = async (req, res) => {
             unpaid_used: unpaidUsed.toFixed(1),
             unpaid_pending: unpaidPending.toFixed(1),
             comp_off_balance: actualCompOffBalance.toFixed(1),
+            total_comp_off_earned: compOffLedger.earned.toFixed(1),
+            total_comp_off_used: compOffLedger.used.toFixed(1),
+            total_comp_off_expired: compOffLedger.expired.toFixed(1),
             months_completed_in_year: completedMonths,
             total_months_from_joining: totalMonthsFromJoining,
             is_probation_complete: isProbComplete,
@@ -503,18 +486,19 @@ exports.applyLeave = async (req, res) => {
             const totalMonths = getTotalMonthsFromJoining(joiningDate, today);
             const isProbComplete = isProbationComplete(joiningDate, today);
 
-            if (!isProbComplete && leave_type !== 'Unpaid' && leave_type !== 'Comp-Off') {
+            // Employees on probation are not eligible for any leave type (Annual, PL,
+            // Comp-Off, Unpaid, etc.) — only Birthday leave (handled above) is exempt.
+            // Genuine cases are handled manually by TL/HR, not through self-service apply.
+            if (!isProbComplete) {
                 return res.status(400).json({
                     success: false,
-                    message: `During probation (${totalMonths}/${PAID_LEAVE_ELIGIBILITY_MONTHS} months), only Unpaid or Comp-Off leave allowed.`
+                    message: `You are not eligible for any leave during your probation period (${totalMonths}/${PAID_LEAVE_ELIGIBILITY_MONTHS} months completed). If you have a genuine reason, please speak to your TL or HR directly.`
                 });
             }
 
             if (isProbComplete && leave_type !== 'Unpaid' && leave_type !== 'Comp-Off') {
-                const { data: balanceData } = await supabase
-                    .from('leave_balance').select('current_balance')
-                    .eq('employee_id', employee_id).eq('leave_year', today.getFullYear()).maybeSingle();
-                const available = balanceData?.current_balance || 0;
+                // Fresh figure, not the leave_balance cache (can lag by a month of accrual).
+                const { available } = await getPaidLeaveBalance(employee_id, today);
                 if (available < days_count) {
                     return res.status(400).json({
                         success: false,

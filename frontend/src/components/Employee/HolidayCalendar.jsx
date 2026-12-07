@@ -1,6 +1,8 @@
 // src/components/Employee/HolidayCalendar.jsx
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import axios from '../../config/axios';
+import API_ENDPOINTS from '../../config/api';
 import { OverlayTrigger, Popover } from 'react-bootstrap';
 import { FaCalendarAlt, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import { holidays } from '../../data/holidays';
@@ -121,9 +123,28 @@ const HolidayCalendar = ({ employeeRegion = 'All' }) => {
     return { year, month: year === today.getFullYear() ? today.getMonth() + 1 : 1 };
   });
   const { year, month } = viewDate;
-  const regionalHolidays = useMemo(() => holidays
+  // Holidays HR/Admin added (company_holidays) — apply to every employee, so they show here too.
+  const [companyHolidays, setCompanyHolidays] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    axios.get(API_ENDPOINTS.ATTENDANCE_HOLIDAYS)
+      .then(res => {
+        if (cancelled) return;
+        setCompanyHolidays((res.data?.holidays || []).map(h => ({
+          date: String(h.holiday_date).slice(0, 10),
+          name: h.name || 'Company Holiday',
+          region: 'USA & India',
+          type: 'public_holiday',
+          note: `${h.name || 'Company Holiday'} is a company holiday declared by HR/Admin.`,
+        })));
+      })
+      .catch(() => { if (!cancelled) setCompanyHolidays([]); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const regionalHolidays = useMemo(() => [...holidays, ...companyHolidays.filter(c => !holidays.some(h => h.date === c.date && h.region !== 'USA'))]
     .filter(h => h.region === 'USA & India' || h.region === employeeRegion || employeeRegion === 'All')
-    .sort((a, b) => a.date.localeCompare(b.date)), [employeeRegion]);
+    .sort((a, b) => a.date.localeCompare(b.date)), [employeeRegion, companyHolidays]);
   const holidaysByDate = useMemo(() => {
     const map = {};
     regionalHolidays.forEach(h => { (map[h.date] ||= []).push(h); });

@@ -18,6 +18,9 @@ const EmployeeDashboard = () => {
   const [attendance, setAttendance] = useState(null);
   const [activeSession, setActiveSession] = useState(null);
   const [attendanceCounts, setAttendanceCounts] = useState(null);
+  const [attendanceCycle, setAttendanceCycle] = useState(null);
+  const formatCycleDate = (dateStr) =>
+    new Date(`${dateStr}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const [leaveBalance, setLeaveBalance] = useState(null);
   const [leaveBalanceError, setLeaveBalanceError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -87,6 +90,7 @@ const EmployeeDashboard = () => {
         onLeave: Number(response.data.counts?.on_leave) || 0,
         halfDay: Number(response.data.counts?.half_day) || 0,
       });
+      setAttendanceCycle(response.data.cycle || null);
     } catch (fetchError) {
       console.error('Error fetching attendance count:', fetchError);
       setError('Unable to load your attendance summary.');
@@ -288,7 +292,12 @@ const EmployeeDashboard = () => {
     clockOutPreview?.is_clocked_in &&
     clockOutPreview.status_if_clocked_out_now !== 'present'
   );
-  const canUseClock = !networkBlocked && (user?.role === 'housekeeper' || !isMobileDevice);
+  // HR / Admin staff (by role, or an "HR Executive" designation on a normal employee account)
+  // may clock in/out from a phone; everyone else must use a desktop. Housekeepers are governed
+  // by the network gate instead of the device check.
+  const canClockFromPhone = ['housekeeper', 'hr', 'admin', 'sub_admin'].includes(user?.role)
+    || /\bhr\b/i.test(employee?.designation || '');
+  const canUseClock = !networkBlocked && (canClockFromPhone || !isMobileDevice);
 
   return (
     <main className="hrms-employee-dashboard employee-dashboard-minimal">
@@ -390,7 +399,11 @@ const EmployeeDashboard = () => {
                 <div className="employee-dashboard-icon time-icon"><FaCalendarCheck /></div>
                 <div>
                   <h2>Attendance Summary</h2>
-                  <p>Your attendance this month</p>
+                  <p>
+                    {attendanceCycle
+                      ? `Payroll cycle · ${formatCycleDate(attendanceCycle.start)} – ${formatCycleDate(attendanceCycle.end)}`
+                      : 'Your attendance this payroll cycle'}
+                  </p>
                 </div>
               </div>
               <div className="employee-attendance-count-grid">

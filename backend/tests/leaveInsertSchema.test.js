@@ -44,6 +44,11 @@ function harness(file, responses, realAttendance = false) {
     };
     const mocks = {
         '../config/supabase': supabase,
+        // Fresh-balance helper: stubbed so the harness' strict query queue stays unchanged.
+        '../services/leaveBalanceService': {
+            getPaidLeaveBalance: async () => ({ available: 100 }),
+            getCalendarOnlyPaidLeaveCounts: async () => ({}),
+        },
         '../services/emailService': {},
         '../config/roleGroups': { HR_ROLES: [] },
         '../utils/employeeLookup': {},

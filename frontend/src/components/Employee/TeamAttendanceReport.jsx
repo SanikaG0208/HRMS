@@ -239,7 +239,9 @@ const TeamAttendanceReport = () => {
                 'Department': record.department,
                 'Clock In': formatTime(record.clock_in),
                 'Clock Out': formatTime(record.clock_out),
-                'Total Hours': record.total_hours,
+                'Login Hours (excl. break)': record.total_hours > 0 ? formatDecimalHoursToHMS(getLoginHours(record)) : '-',
+                'Break Time': formatDecimalHoursToHMS((record.total_break_minutes || 0) / 60),
+                'Total Working Duration': record.total_hours > 0 ? formatDecimalHoursToHMS(parseFloat(record.total_hours)) : '-',
                 'Status': record.status === 'present' ? (record.present_reason ? `Present - ${record.present_reason}` : 'Present') :
                     record.status === 'half_day' ? 'Half Day' :
                         record.status === 'on_leave' ? 'On Leave' :
@@ -388,6 +390,13 @@ const TeamAttendanceReport = () => {
         if (hours === 0) return `${minutes}m`;
         if (minutes === 0) return `${hours}h`;
         return `${hours}h ${minutes}m`;
+    };
+
+    // Team view only: total_hours is clock-out minus clock-in (login + break). Actual login
+    // time (target 8h) excludes break time (target 1h), so subtract the tracked break minutes.
+    const getLoginHours = (record) => {
+        const gross = parseFloat(record.total_hours) || 0;
+        return Math.max(0, gross - (record.total_break_minutes || 0) / 60);
     };
 
     // clock_in/clock_in_ist from the backend is a naive "YYYY-MM-DD HH:MM:SS" IST wall-clock
@@ -656,7 +665,8 @@ const TeamAttendanceReport = () => {
                                     <th style={DA_TH_STYLE}>Clock In</th>
                                     <th style={DA_TH_STYLE}>Late</th>
                                     <th style={DA_TH_STYLE} className="d-none d-sm-table-cell">Clock Out</th>
-                                    <th style={DA_TH_STYLE} className="d-none d-lg-table-cell">Hours</th>
+                                    <th style={DA_TH_STYLE} className="d-none d-lg-table-cell">Login Hours</th>
+                                    <th style={DA_TH_STYLE} className="d-none d-lg-table-cell">Break Time</th>
                                     <th style={DA_TH_STYLE}>Status</th>
                                     <th style={{ ...DA_TH_STYLE, textAlign: 'center' }}>Details</th>
                                 </tr>
@@ -670,7 +680,7 @@ const TeamAttendanceReport = () => {
                                             ? (record.present_reason ? `Present — ${record.present_reason}` : 'Present')
                                             : statusKey === 'working' ? 'Working'
                                             : statusKey === 'half_day' ? 'Half Day'
-                                            : statusKey === 'on_leave' ? 'On Leave'
+                                            : statusKey === 'on_leave' ? (record.present_reason ? `On Leave — ${record.present_reason}` : 'On Leave')
                                             : statusKey === 'weekend' ? 'Week Off'
                                             // Auto-closed by the 15-hour missing-clockout rule — only ever written at
                                             // exactly clock_in+15h, never less.
@@ -723,7 +733,10 @@ const TeamAttendanceReport = () => {
                                                                 <FaClock className="me-1" size={9} />
                                                                 {getLiveHoursDisplay(record)}
                                                             </span>
-                                                        ) : record.total_hours > 0 ? formatDecimalHoursToHMS(parseFloat(record.total_hours)) : '-'}
+                                                        ) : record.total_hours > 0 ? formatDecimalHoursToHMS(getLoginHours(record)) : '-'}
+                                                    </td>
+                                                    <td className="small d-none d-lg-table-cell text-nowrap" style={{ color: DA.text }}>
+                                                        {record.total_break_minutes > 0 ? formatDecimalHoursToHMS(record.total_break_minutes / 60) : '-'}
                                                     </td>
                                                     <td className="small">
                                                         <span className="da-badge d-inline-flex align-items-center gap-1 text-nowrap" style={{ ...pillStyle, borderRadius: 999, padding: '5px 12px', fontSize: 12, fontWeight: 600 }}>
@@ -770,7 +783,7 @@ const TeamAttendanceReport = () => {
                                     })
                                 ) : (
                                     <tr>
-                                        <td colSpan="9" className="text-center py-5">
+                                        <td colSpan="10" className="text-center py-5">
                                             <div style={{ color: DA.secondary }}>
                                                 <FaCalendarAlt size={36} className="mb-2" style={{ opacity: 0.3 }} />
                                                 <div style={{ fontSize: 14, fontWeight: 500 }}>No attendance records found</div>
@@ -780,7 +793,7 @@ const TeamAttendanceReport = () => {
                                 )}
                                 {dailyLoadingMore && (
                                     <tr>
-                                        <td colSpan="9" className="text-center py-3 da-row-enter">
+                                        <td colSpan="10" className="text-center py-3 da-row-enter">
                                             <div className="d-inline-flex align-items-center gap-2" style={{ color: DA.secondary, fontSize: 12 }}>
                                                 <Spinner animation="border" size="sm" style={{ width: 14, height: 14, color: DA.primaryGreen }} />
                                                 Loading more…

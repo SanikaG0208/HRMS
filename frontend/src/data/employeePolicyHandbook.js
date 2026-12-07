@@ -28,7 +28,7 @@ Serious misconduct may result in immediate separation/termination where appropri
 3. WORKING DAYS & WORKING HOURS
 Working Days: Monday to Friday.
 Working Hours: 9 hours per day.
-Total Break Time: 1 hour 15 minutes.
+Total Break Time: 1 hour.
 Daily Buffer: 5 minutes.
 Employees must report according to their assigned shift and complete the required working hours.
 Shift changes must be approved by the reporting manager/HR. Employees must not independently change their assigned shift.
@@ -71,8 +71,6 @@ Thursday–Friday: Smart Casual.
 Employees must maintain a neat, clean, and professional appearance.
 
 10. WORK-FLOOR RULES
-Personal mobile phones are NOT allowed on the work floor.
-Food, tea, and coffee are NOT allowed on the work floor.
 Employees must maintain a neat, professional, and orderly workplace.
 Employees must follow reasonable floor instructions issued by management/HR.
 Repeated or deliberate violation of floor rules may result in disciplinary action.
