@@ -1049,7 +1049,7 @@ const AdminDashboard = () => {
       {/* Header */}
       <WelcomeBanner
         portalLabel={user?.role === 'hr' ? 'HR Portal' : 'Admin Portal'}
-        name={user?.employeeId}
+        name={user?.firstName || user?.employeeId}
         roleLabel={['sub_admin', 'hr'].includes(user?.role) ? (user?.role === 'hr' ? 'HR Dashboard' : 'Manager Dashboard') : 'Admin Dashboard'}
         onRefresh={() => { fetchDashboardData(); setLeaveBalancesLoaded(false); setEmployeeLeaveBalances([]); }}
         refreshing={loading}

@@ -680,7 +680,7 @@ const TeamAttendanceReport = () => {
                                             ? (record.present_reason ? `Present — ${record.present_reason}` : 'Present')
                                             : statusKey === 'working' ? 'Working'
                                             : statusKey === 'half_day' ? 'Half Day'
-                                            : statusKey === 'on_leave' ? 'On Leave'
+                                            : statusKey === 'on_leave' ? (record.present_reason ? `On Leave — ${record.present_reason}` : 'On Leave')
                                             : statusKey === 'weekend' ? 'Week Off'
                                             // Auto-closed by the 15-hour missing-clockout rule — only ever written at
                                             // exactly clock_in+15h, never less.

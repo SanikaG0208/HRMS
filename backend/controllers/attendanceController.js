@@ -13,6 +13,7 @@ const {
 const { isFlexibleShiftEnabled, getFlexibleShiftStatus } = require('../utils/flexibleShift');
 const CompanyHolidayService = require('../services/companyHolidayService');
 const { sendEarlyLogoutAppliedEmail } = require('../services/emailService');
+const { overlayApprovedLeaves } = require('../services/leaveAttendanceSync');
 
 // Generate unique session ID
 const generateSessionId = () => {
@@ -1966,6 +1967,15 @@ exports.getAttendanceReport = async (req, res) => {
             });
         }
 
+        // Show approved leave (paid / unpaid / half-day / comp-off / birthday) on existing rows.
+        try {
+            await overlayApprovedLeaves(formattedAttendance, {
+                start, end, employeeIds: employee_id ? [employee_id] : (teamIds || null),
+            });
+        } catch (leaveOverlayErr) {
+            console.error('⚠️ Leave overlay failed (attendance report):', leaveOverlayErr.message);
+        }
+
         let totalWorkingMinutes = 0;
         formattedAttendance.forEach(a => {
             if (a.total_minutes) totalWorkingMinutes += a.total_minutes;
@@ -2388,6 +2398,25 @@ exports.getEmployeeAttendanceReport = async (req, res) => {
                     });
                 });
             }
+        }
+
+        // Approved leave (paid / unpaid / half-day / comp-off / birthday) must always show on
+        // this employee's calendar, even if the stored row is missing or still says Absent.
+        try {
+            await overlayApprovedLeaves(formattedAttendance, {
+                start, end, employeeIds: [employee_id],
+                makeRow: (empId, dateStr) => ({
+                    id: null, employee_id: empId, attendance_date: dateStr,
+                    clock_in: null, clock_out: null, total_hours: 0, total_minutes: 0,
+                    total_hours_display: '0h 0m', status: 'absent',
+                    is_late: false, late_minutes: 0, late_display: null, early_minutes: null,
+                    is_holiday: false, holiday_name: null, attendance_type: null,
+                    comp_off_awarded: false, is_regularized: false, total_break_minutes: 0,
+                    first_name: '', last_name: '', department: '', profile_image: null,
+                }),
+            });
+        } catch (leaveOverlayErr) {
+            console.error('⚠️ Leave overlay failed (employee report):', leaveOverlayErr.message);
         }
 
         let totalWorkingMinutes = 0;
@@ -2946,7 +2975,8 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 const key = `${leave.employee_id}-${dateStr}`;
                 leaveMap[key] = {
                     type: leave.leave_type,
-                    reason: leave.reason
+                    reason: leave.reason,
+                    duration: leave.leave_duration || 'Full Day'
                 };
             }
         });
@@ -2966,6 +2996,7 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 total_half_day: 0,
                 total_absent: 0,
                 total_on_leave: 0,
+                total_paid_leave: 0,
                 total_late: 0,
                 total_late_minutes: 0,
                 total_overtime_hours: 0,
@@ -3031,19 +3062,27 @@ exports.getTeamAttendanceReport = async (req, res) => {
                     status = 'weekend';
                     statusDisplay = 'W';
                     statusColor = 'secondary';
+                } else if (leave && /half/i.test(leave.duration || '') && !(attendance && attendance.clock_in)) {
+                    // Approved half-day leave with no clock-in: show it as a half day on leave.
+                    status = 'half_day';
+                    statusDisplay = 'HL';
+                    statusColor = 'warning';
+                    employeeStats[emp.employee_id].total_half_day++;
                 } else if (leave && leave.type === 'Unpaid') {
                     status = 'on_leave';
                     statusDisplay = 'L';
                     statusColor = 'purple';
+                    employeeStats[emp.employee_id].total_on_leave++;
                 } else if (leave) {
                     // Approved Paid Leave (Annual/Sick/Personal/Maternity/Paternity/Bereavement),
-                    // Birthday Leave, or Comp-Off — company-approved leave shows Present, never
-                    // Absent/on_leave, regardless of whether the employee clocked in that day.
-                    status = 'present';
+                    // Birthday Leave, or Comp-Off — the employee is ON LEAVE (counted under
+                    // "On Leave", not "Present"), though it's still a paid/payable day, so it
+                    // counts toward the attendance rate via total_paid_leave.
+                    status = 'on_leave';
                     statusDisplay = leave.type === 'Birthday' ? 'BL' : leave.type === 'Comp-Off' ? 'CO' : 'PL';
-                    statusColor = 'success';
-                    employeeStats[emp.employee_id].total_present++;
-                    employeeStats[emp.employee_id].working_days_count++;
+                    statusColor = 'purple';
+                    employeeStats[emp.employee_id].total_on_leave++;
+                    employeeStats[emp.employee_id].total_paid_leave++;
                 } else if (attendance) {
                     clockIn = attendance.clock_in_ist || attendance.clock_in;
                     clockOut = attendance.clock_out_ist || attendance.clock_out;
@@ -3159,7 +3198,7 @@ exports.getTeamAttendanceReport = async (req, res) => {
                     leave_type: leave?.type || null,
                     // Populated only when `status: 'present'` is due to approved leave —
                     // frontend renders "Present — {present_reason}" for these days.
-                    present_reason: (leave && leave.type !== 'Unpaid')
+                    present_reason: (leave && leave.type !== 'Unpaid' && status !== 'half_day')
                         ? (leave.type === 'Birthday' ? 'Birthday Leave' : leave.type === 'Comp-Off' ? 'Comp-Off' : 'Paid Leave')
                         : null,
                     total_break_minutes: teamBreakMinutesMap[attendanceKey] || 0
@@ -3171,7 +3210,7 @@ exports.getTeamAttendanceReport = async (req, res) => {
         const totalWorkingDays = dateRange.filter(d => !d.isWeekend).length;
         const employeeSummary = Object.values(employeeStats).map(emp => {
             const attendanceRate = totalWorkingDays > 0
-                ? ((emp.total_present + emp.total_half_day) / totalWorkingDays * 100).toFixed(1)
+                ? ((emp.total_present + emp.total_half_day + emp.total_paid_leave) / totalWorkingDays * 100).toFixed(1)
                 : 0;
 
             return {
