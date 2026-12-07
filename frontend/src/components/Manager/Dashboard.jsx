@@ -378,7 +378,7 @@ const ManagerDashboard = () => {
       <style>{MANAGER_DASH_MOBILE_CSS}</style>
 
       <WelcomeBanner
-        name={user?.name || user?.employeeId}
+        name={user?.firstName || user?.name || user?.employeeId}
         roleLabel="TL Dashboard"
         onRefresh={fetchData}
         refreshing={loading}

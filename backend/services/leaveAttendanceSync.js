@@ -31,14 +31,16 @@ function dateRange(startDate, endDate) {
 async function upsertAttendanceRow(employee_id, attendance_date, attendanceType) {
     const { data: existing, error: readError } = await supabase
         .from('attendance')
-        .select('id, clock_in')
+        .select('id, clock_in, status')
         .eq('employee_id', employee_id)
         .eq('attendance_date', attendance_date)
         .maybeSingle();
 
     if (readError) throw readError;
-    // Never overwrite a day that already has a real clock-in.
-    if (existing && existing.clock_in) return;
+    // Never overwrite a day the employee actually worked (present / half-day / still
+    // working). A clock-in row that was judged Absent (e.g. worked under the minimum
+    // hours) is the one case approved leave must win over — otherwise it stays Absent.
+    if (existing && existing.clock_in && existing.status !== 'absent') return;
 
     const payload = {
         employee_id,
@@ -118,7 +120,74 @@ async function revertAttendanceForLeave(leave) {
     }
 }
 
+/**
+ * Read-time overlay: make approved leave of ANY kind (paid, comp-off, birthday, unpaid,
+ * half-day) show on attendance reports/calendars even when the stored attendance row
+ * doesn't say so (row missing, still 'absent', or leave type with no placeholder).
+ * Mutates `records` (formatted report rows). Never overrides a day the employee actually
+ * worked. `makeRow(employee_id, date)` lets the caller synthesize a row when none exists;
+ * omit it to only overlay existing rows.
+ */
+async function overlayApprovedLeaves(records, { start, end, employeeIds, makeRow }) {
+    let q = supabase.from('leaves')
+        .select('employee_id, leave_type, leave_duration, start_date, end_date')
+        .eq('status', 'approved')
+        .lte('start_date', end)
+        .gte('end_date', start);
+    if (employeeIds) q = q.in('employee_id', employeeIds);
+    const { data: leaves, error } = await q;
+    if (error || !leaves || leaves.length === 0) return records;
+
+    const byKey = {};
+    records.forEach(r => {
+        const d = r.attendance_date ? String(r.attendance_date).split('T')[0] : r.attendance_date;
+        byKey[`${r.employee_id}-${d}`] = r;
+    });
+
+    for (const leave of leaves) {
+        const isHalf = /half/i.test(leave.leave_duration || '');
+        for (const date of dateRange(leave.start_date, leave.end_date)) {
+            if (date < start || date > end) continue;
+            if ([0, 6].includes(new Date(date + 'T00:00:00Z').getUTCDay())) continue;
+            const key = `${leave.employee_id}-${date}`;
+            let rec = byKey[key];
+            if (!rec) {
+                if (!makeRow) continue;
+                rec = makeRow(leave.employee_id, date);
+                records.push(rec);
+                byKey[key] = rec;
+            }
+            rec.leave_type = leave.leave_type;
+            rec.leave_duration = leave.leave_duration || 'Full Day';
+
+            const worked = !!rec.clock_in && rec.status !== 'absent';
+            const isRealHoliday = rec.is_company_holiday || (rec.is_holiday && !/leave/i.test(rec.holiday_name || ''));
+            if (worked || isRealHoliday) continue;
+
+            const attType = resolveAttendanceType(leave.leave_type);
+            if (isHalf) {
+                rec.status = 'half_day';
+                rec.attendance_type = null;
+                rec.holiday_name = null;
+            } else if (attType) {
+                rec.status = 'present';
+                rec.attendance_type = attType;
+                rec.is_holiday = false;
+                rec.holiday_name = null;
+            } else {
+                // Unpaid leave: not Present — shown as "Leave" (L) rather than plain Absent.
+                rec.status = 'absent';
+                rec.attendance_type = null;
+                rec.is_holiday = false;
+                rec.holiday_name = 'Leave';
+            }
+        }
+    }
+    return records;
+}
+
 module.exports = {
+    overlayApprovedLeaves,
     resolveAttendanceType,
     syncAttendanceForApprovedLeave,
     revertAttendanceForLeave,
