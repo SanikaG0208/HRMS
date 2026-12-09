@@ -7,6 +7,7 @@ const {
     // normalizeName,
     getEmployeeById,
     getTeamEmployeeIdsByManagerName,
+    getViewableTeamEmployeeIds,
     getTeamEmployeeIdsByEmployeeId,
     // employeeHasDirectReports
 } = require('../utils/employeeLookup');
@@ -168,18 +169,29 @@ const nowIST = () => {
 const generateAdminPresentTimes = (attendanceDate) => {
     const [year, month, day] = String(attendanceDate).split('-').map(Number);
     const dayStartMs = Date.UTC(year, month - 1, day);
-    const clockInMinute = (14 * 60) + 46 + Math.floor(Math.random() * 23); // 14:46–15:08
+    // Clock-in window: 15:55–16:13 (3:55 PM – 4:13 PM)
+    const CLOCK_IN_START = (15 * 60) + 55;
+    const CLOCK_IN_END   = (16 * 60) + 13;
+    // Clock-out window (next day): 01:00–01:20 AM
+    const CLOCK_OUT_START = 1 * 60;
+    const CLOCK_OUT_END   = (1 * 60) + 20;
+    const clockInMinute = CLOCK_IN_START + Math.floor(Math.random() * (CLOCK_IN_END - CLOCK_IN_START + 1));
     const clockInMs = dayStartMs + clockInMinute * 60 * 1000;
     const nextMidnightMs = dayStartMs + 24 * 60 * 60 * 1000;
-    const earliestClockOutMs = Math.max(clockInMs + 9 * 60 * 60 * 1000, nextMidnightMs);
-    const latestClockOutMs = nextMidnightMs + 24 * 60 * 1000;
-    const earliestClockOutMinute = Math.ceil((earliestClockOutMs - nextMidnightMs) / 60000);
-    const latestClockOutMinute = 24;
-    const clockOutMinute = earliestClockOutMinute + Math.floor(
-        Math.random() * (latestClockOutMinute - earliestClockOutMinute + 1)
-    );
+    const clockOutMinute = CLOCK_OUT_START + Math.floor(Math.random() * (CLOCK_OUT_END - CLOCK_OUT_START + 1));
     const clockOutMs = nextMidnightMs + clockOutMinute * 60 * 1000;
     const formatISTWallClock = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+
+    // Today: the day isn't over yet, so only set clock-in (no clock-out).
+    if (String(attendanceDate) === nowIST().slice(0, 10)) {
+        const nowMs = Date.parse(nowIST().replace(' ', 'T') + 'Z');
+        const todayClockInMs = Math.min(clockInMs, nowMs); // never in the future
+        return {
+            clockIn: formatISTWallClock(todayClockInMs),
+            clockOut: null,
+            totalMinutes: 0,
+        };
+    }
 
     return {
         clockIn: formatISTWallClock(clockInMs),
@@ -2857,7 +2869,10 @@ exports.getTeamAttendanceReport = async (req, res) => {
         const managerName = `${manager.first_name || ''} ${manager.last_name || ''}`.trim().toLowerCase();
 
         // Get all team members (employees reporting to this manager)
-        const teamEmployeeIds = await getTeamEmployeeIdsByManagerName(managerName);
+        // View-only: includes departments the viewer was granted in config/extraTeamViewers.js
+        const teamEmployeeIds = await getViewableTeamEmployeeIds(managerName, managerEmployeeId, {
+            includeSubordinates: req.user?.role === 'sub_admin'
+        });
 
         if (teamEmployeeIds.length === 0) {
             return res.json({
@@ -3881,6 +3896,14 @@ exports.adminMarkAttendance = async (req, res) => {
 
         const oldType = existing?.attendance_type || null;
 
+        // leave_balance row for the current year (used when restoring/deducting paid leave)
+        const { data: leaveBal } = await supabase
+            .from('leave_balance')
+            .select('current_balance, total_used')
+            .eq('employee_id', employee_id)
+            .eq('leave_year', currentYear)
+            .maybeSingle();
+
         // ── Restore previous balance if editing ──────────────────────────────
         if (existing && oldType !== resolved.attType) {
             if (oldType === 'paid_leave') {
@@ -3936,7 +3959,7 @@ exports.adminMarkAttendance = async (req, res) => {
             payload.clock_out_ist = clockOut;
             payload.total_hours = Math.round((totalMinutes / 60) * 100) / 100;
             payload.total_minutes = totalMinutes;
-            payload.total_hours_display = `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
+            payload.total_hours_display = clockOut ? `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m` : null;
             payload.is_late = false;
             payload.late_display = null;
             payload.auto_closed = false;

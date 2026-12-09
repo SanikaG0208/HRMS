@@ -32,6 +32,10 @@
       "schedule": "30 19 1 * *"
     },
     {
+      "path": "/api/cron/daily-attendance-report",
+      "schedule": "30 14 * * *"
+    },
+    {
       "path": "/api/cron/process-left-employees",
       "schedule": "30 18 * * *"
     }
