@@ -17,6 +17,7 @@ const { runMonthlyAccrual } = require('../cron/leaveAccrualJob');
 const { markMissingClockOuts } = require('../cron/missingClockOutCheck');
 const { checkBreakOvertimeAndNotify } = require('../cron/breakOvertimeCheck');
 const { processLeftEmployees } = require('../cron/processLeftEmployees');
+const { sendDailyAttendanceReport } = require('../cron/dailyAttendanceReport');
 
 const cronAuth = (req, res, next) => {
     const secret = process.env.CRON_SECRET;
@@ -127,6 +128,12 @@ router.get('/process-left-employees', cronAuth, async (req, res) => {
         console.error('❌ [CRON process-left-employees]', err.message);
         res.status(500).json({ success: false, error: err.message });
     }
+});
+
+// GET /api/cron/daily-attendance-report — 20:00 IST (14:30 UTC); ?force=1 sends on weekends/holidays too
+router.get('/daily-attendance-report', cronAuth, async (req, res) => {
+    const result = await sendDailyAttendanceReport({ force: req.query.force === '1' });
+    res.status(result.success ? 200 : 500).json(result);
 });
 
 module.exports = router;

@@ -344,6 +344,11 @@ if (require.main === module) {
             scheduleBreakOvertimeCheck();
         }
 
+        // ── Daily 8 PM IST attendance report email ─────────────────────────
+        if (!process.env.VERCEL) {
+            require('./cron/dailyAttendanceReport').scheduleDailyAttendanceReport();
+        }
+
         // Orphaned-record repair only runs locally — avoid on every Vercel cold start
         if (!process.env.VERCEL) {
             setTimeout(async () => {

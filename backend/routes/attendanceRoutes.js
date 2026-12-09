@@ -5,7 +5,19 @@ const path = require('path');
 const attendanceController = require('../controllers/attendanceController');
 const regularizationController = require('../controllers/regularizationController');
 const { isAdminOrFinanceOrDesktopSupport } = require('../middleware/auth');
-const { getEmployeeById, getTeamEmployeeIdsByManagerName } = require('../utils/employeeLookup');
+const { getEmployeeById, getViewableTeamEmployeeIds } = require('../utils/employeeLookup');
+const { EXTRA_TEAM_VIEWERS } = require('../config/extraTeamViewers');
+
+// Direct reports (reporting_manager = myName) plus departments granted to this viewer in
+// config/extraTeamViewers.js. Read-only team views only.
+const withExtraViewerTeam = (allEmps, myName, viewerId) => {
+    const grants = EXTRA_TEAM_VIEWERS.filter(g => g.viewerEmployeeId === viewerId);
+    return (allEmps || []).filter(e =>
+        (e.reporting_manager || '').trim().toLowerCase() === myName ||
+        grants.some(g => (g.department || '').trim().toLowerCase() === (e.department || '').trim().toLowerCase()
+            && !(g.excludeEmployeeIds || []).includes(e.employee_id)
+            && e.employee_id !== viewerId));
+};
 
 // Same 4MB cap + extension whitelist as the onboarding attachment upload.
 const regularizationUpload = multer({
@@ -487,11 +499,10 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
                 // Step 2: find all active employees whose reporting_manager matches (same logic as team report)
                 const { data: allEmps } = await supabase
                     .from('employees')
-                    .select('employee_id, reporting_manager')
+                    .select('employee_id, reporting_manager, department')
                     .eq('is_active', true);
 
-                employeeIds = (allEmps || [])
-                    .filter(e => (e.reporting_manager || '').trim().toLowerCase() === myName)
+                employeeIds = withExtraViewerTeam(allEmps, myName, employeeId)
                     .map(e => e.employee_id);
             }
 
@@ -558,11 +569,10 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
 
                 const myName = `${me.first_name} ${me.last_name}`.trim().toLowerCase();
                 const { data: allEmps } = await supabase.from('employees')
-                    .select('employee_id, reporting_manager')
+                    .select('employee_id, reporting_manager, department')
                     .eq('is_active', true);
 
-                employeeIds = (allEmps || [])
-                    .filter(e => (e.reporting_manager || '').trim().toLowerCase() === myName)
+                employeeIds = withExtraViewerTeam(allEmps, myName, employeeId)
                     .map(e => e.employee_id);
             }
 
@@ -663,9 +673,7 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
                     .select('employee_id, first_name, last_name, designation, department, reporting_manager')
                     .eq('is_active', true);
 
-                teamEmployees = (allEmps || []).filter(e =>
-                    (e.reporting_manager || '').trim().toLowerCase() === myName
-                );
+                teamEmployees = withExtraViewerTeam(allEmps, myName, employeeId);
 
                 if (teamEmployees.length === 0)
                     return res.json({ success: true, team_size: 0, today_breaks: [], break_stats: {} });
@@ -769,7 +777,7 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
                 const caller = await getEmployeeById(employeeId);
                 if (!caller) return res.json({ success: true, scope: 'team', team_members: [], attendance: [], breaks: [] });
                 const callerName = `${caller.first_name} ${caller.last_name}`.trim();
-                employeeIds = await getTeamEmployeeIdsByManagerName(callerName);
+                employeeIds = await getViewableTeamEmployeeIds(callerName, employeeId, { includeSubordinates: role === 'sub_admin' });
                 scope = 'team';
             }
 
