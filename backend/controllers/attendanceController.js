@@ -1086,10 +1086,28 @@ exports.clockOut = async (req, res) => {
                     });
                 }
             } else {
-                return res.status(400).json({
-                    success: false,
-                    message: 'No active session found. Please clock in first.'
-                });
+                // No active session row — but the employee may still have an open attendance
+                // record (e.g. cross-midnight shift whose session was deactivated). Recover
+                // using that record's own session_id so they can still clock out.
+                const { data: openRec } = await supabase
+                    .from('attendance')
+                    .select('session_id')
+                    .eq('employee_id', employee_id)
+                    .not('clock_in', 'is', null)
+                    .is('clock_out', null)
+                    .not('session_id', 'is', null)
+                    .order('clock_in', { ascending: false })
+                    .limit(1);
+
+                if (openRec && openRec.length > 0) {
+                    finalSessionId = openRec[0].session_id;
+                    console.log(`🔧 No active session row; recovered open attendance session: ${finalSessionId}`);
+                } else {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'No active session found. Please clock in first.'
+                    });
+                }
             }
         }
 
@@ -1489,14 +1507,38 @@ exports.getTodayAttendance = async (req, res) => {
             activeSessionAttendance.attendance_date.split('T')[0] !== todayStr &&
             !activeSessionAttendance.clock_out;
 
+        // Cross-midnight safety net: a shift clocked in yesterday and not yet clocked out must
+        // still show "Clock Out" after midnight, even when no active attendance_sessions row
+        // links to it (missing/deactivated session). Any open record (clock_in set, clock_out
+        // NULL) that isn't today's takes priority over an empty/closed "today" record.
+        // (closeStaleOpenAttendance above already closed anything open for 15h+.)
+        let openPrevRecord = null;
+        const todayHasOpenRecord = todayAttendance && todayAttendance.length > 0 &&
+            todayAttendance[0].clock_in && !todayAttendance[0].clock_out;
+        if (!activeSessionAttendance && !todayHasOpenRecord) {
+            const { data: openRecs } = await supabase
+                .from('attendance')
+                .select('*, employees!inner(first_name, last_name, shift_timing, comp_off_balance)')
+                .eq('employee_id', employee_id)
+                .not('clock_in', 'is', null)
+                .is('clock_out', null)
+                .neq('attendance_date', todayStr)
+                .order('clock_in', { ascending: false })
+                .limit(1);
+            if (openRecs && openRecs.length > 0) openPrevRecord = openRecs[0];
+        }
+
         const attendanceToProcess =
             // 1. Active session attendance (has clock_in guaranteed)
             (activeSession && activeSession.length > 0 && activeSessionAttendance && activeSessionAttendance.clock_in)
                 ? activeSessionAttendance
-            // 2. Today's attendance record (nulls-last ordering means real records come first)
+            // 2. Open record from a previous day (cross-midnight shift, no active session link)
+            : openPrevRecord
+                ? openPrevRecord
+            // 3. Today's attendance record (nulls-last ordering means real records come first)
             : (todayAttendance && todayAttendance.length > 0)
                 ? todayAttendance[0]
-            // 3. Cross-midnight: session from previous day still active
+            // 4. Cross-midnight: session from previous day still active
             : (activeSessionIsCrossMidnight ? activeSessionAttendance : null);
 
         if (attendanceToProcess) {
