@@ -1,8 +1,8 @@
 // backend/cron/dailyAttendanceReport.js
 // Emails a daily attendance summary (with a CSV attachment) at 8:00 PM IST.
 //
-// Recipients: ATTENDANCE_REPORT_TO env var (comma-separated). If unset, falls back to the
-// active employee named "Abhijit Barkade" in the employees table.
+// Recipients: ATTENDANCE_REPORT_TO env var (comma-separated). If unset, defaults to
+// Abhijit Barkade (ab@b2bindemand.com) and sanika@b2bindemand.com.
 // Long-running Node: node-cron (scheduleDailyAttendanceReport). Vercel: GET
 // /api/cron/daily-attendance-report (see routes/cronRoutes.js + vercel.json).
 const cron = require('node-cron');
@@ -21,17 +21,13 @@ const fmtTime = (ts) => {
     return m ? `${m[1]}:${m[2]}` : '—';
 };
 
+// Abhijit Barkade + Sanika — default recipients when ATTENDANCE_REPORT_TO is not set.
+const DEFAULT_REPORT_RECIPIENTS = ['ab@b2bindemand.com', 'sanika@b2bindemand.com'];
+
 const resolveRecipients = async () => {
     const fromEnv = (process.env.ATTENDANCE_REPORT_TO || '').split(',').map(s => s.trim()).filter(Boolean);
     if (fromEnv.length) return fromEnv;
-    const { data } = await supabase
-        .from('employees')
-        .select('email')
-        .eq('is_active', true)
-        .ilike('first_name', 'Abhijit')
-        .ilike('last_name', 'Barkade')
-        .limit(1);
-    return data?.[0]?.email ? [data[0].email] : [];
+    return DEFAULT_REPORT_RECIPIENTS;
 };
 
 const classify = (att, leave) => {
