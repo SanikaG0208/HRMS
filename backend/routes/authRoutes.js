@@ -33,13 +33,15 @@ if (!JWT_SECRET) {
 }
 const ACCESS_TOKEN_EXPIRY = '9h';
 const REFRESH_TOKEN_EXPIRY = '7d';
+// "Keep me signed in" — long enough for one full (night) shift on a single login.
+const REMEMBER_ACCESS_TOKEN_EXPIRY = '16h';
 
 // bcrypt hash of a random, discarded value. Compared against when an account has no password
 // hash, so that path takes the same time as a real check and can't be told apart by timing.
 const NO_PASSWORD_DUMMY_HASH = '$2b$10$dhPohE3.HY9jbmZnUIR4xuuatUaurH8mI5nD38znHuzD.3ywmloHm';
 
-function generateTokens(payload) {
-    const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRY });
+function generateTokens(payload, remember = false) {
+    const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: remember ? REMEMBER_ACCESS_TOKEN_EXPIRY : ACCESS_TOKEN_EXPIRY });
     const refreshToken = jwt.sign(payload, JWT_REFRESH_SECRET, { expiresIn: REFRESH_TOKEN_EXPIRY });
     return { accessToken, refreshToken };
 }
@@ -48,7 +50,8 @@ function generateTokens(payload) {
 router.post('/login', loginLimiter, async (req, res) => {
     const startTime = Date.now();
     try {
-        const { email, identifier, password } = req.body;
+        const { email, identifier, password, rememberMe } = req.body;
+        const remember = rememberMe === true;
         const loginId = (identifier || email || '').trim();
 
         console.log(`🔐 [LOGIN] attempt — id="${loginId}" origin="${req.headers.origin || 'none'}" ip="${req.ip}"`);
@@ -132,7 +135,8 @@ router.post('/login', loginLimiter, async (req, res) => {
         // button and shows a message when the device isn't on an approved network.
 
         const payload = { id: user.id, email: user.email, role: effectiveRole(user.role || 'employee'), employeeId: user.employee_id };
-        const { accessToken, refreshToken } = generateTokens(payload);
+        if (remember) payload.remember = true;
+        const { accessToken, refreshToken } = generateTokens(payload, remember);
 
         // Best-effort — powers the Admin "Inactive Logins" report (employees.last_login_at).
         // Never block/fail the login itself over this (e.g. column not migrated yet).
@@ -201,7 +205,9 @@ router.post('/refresh', async (req, res) => {
 
         user = data;
         const payload = { id: user.id, email: user.email, role: effectiveRole(user.role || 'employee'), employeeId: user.employee_id };
-        const { accessToken, refreshToken: newRefreshToken } = generateTokens(payload);
+        const remember = decoded.remember === true;
+        if (remember) payload.remember = true;
+        const { accessToken, refreshToken: newRefreshToken } = generateTokens(payload, remember);
 
         // A silent token refresh means the employee still has the app open and active —
         // same activity signal as a fresh /login, so it should count the same way for the

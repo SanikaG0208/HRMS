@@ -19,6 +19,7 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError]               = useState('');
   const [loading, setLoading]           = useState(false);
+  const [rememberMe, setRememberMe]     = useState(false);
 
   // Forgot-password flow — email + 4-digit OTP (DOB/phone verification removed).
   const [mode, setMode] = useState('login'); // 'login' | 'email' | 'otp' | 'newpass' | 'success'
@@ -49,7 +50,7 @@ const Login = () => {
     setError('');
     setLoading(true);
     try {
-      const result = await login(identifier, password);
+      const result = await login(identifier, password, rememberMe);
       if (result.success) {
         const { role } = result.user;
         if (role === 'admin' || role === 'desktop_support' || role === 'hr') navigate('/admin/dashboard');
@@ -324,7 +325,14 @@ const Login = () => {
                   </button>
                 </div>
 
-                <div style={{ textAlign: 'right', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600, color: '#475569', cursor: 'pointer', margin: 0 }}>
+                    <input
+                      type="checkbox" checked={rememberMe} disabled={loading}
+                      onChange={e => setRememberMe(e.target.checked)}
+                    />
+                    Keep me signed in
+                  </label>
                   <button
                     type="button"
                     onClick={() => setMode('email')}
