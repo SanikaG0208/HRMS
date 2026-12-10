@@ -2,7 +2,7 @@ const { v4: uuidv4 } = require('uuid');
 const { getCycleDates } = require('../config/payrollCycle');
 const supabase = require('../config/supabase');
 const { COMP_OFF_EXPIRY_DAYS, getEligibleFromDate } = require('../config/leavePolicy');
-const { holidays } = require('../data/holidays');
+const { holidays, isDateHoliday } = require('../data/holidays');
 const {
     // normalizeName,
     getEmployeeById,
@@ -13,6 +13,7 @@ const {
 } = require('../utils/employeeLookup');
 const { isFlexibleShiftEnabled, getFlexibleShiftStatus } = require('../utils/flexibleShift');
 const CompanyHolidayService = require('../services/companyHolidayService');
+const { computeAttendanceRate, countWorkingDays } = require('../utils/attendanceRate');
 const { sendEarlyLogoutAppliedEmail } = require('../services/emailService');
 const { overlayApprovedLeaves } = require('../services/leaveAttendanceSync');
 
@@ -3054,6 +3055,7 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 total_absent: 0,
                 total_on_leave: 0,
                 total_paid_leave: 0,
+                total_working_today: 0,
                 total_late: 0,
                 total_late_minutes: 0,
                 total_overtime_hours: 0,
@@ -3063,6 +3065,11 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 attendance_rate: 0
             };
         });
+
+        // Holidays (static public calendar + HR-declared company holidays) are excluded from the
+        // attendance-rate denominator, same sources salary/cron use.
+        const companyHolidayDates = await CompanyHolidayService.getHolidayDateSet(startDate, endDate);
+        const isRateHoliday = (dateStr) => isDateHoliday(dateStr) || companyHolidayDates.has(dateStr);
 
         // Get all dates in range
         const dateRange = [];
@@ -3186,6 +3193,9 @@ exports.getTeamAttendanceReport = async (req, res) => {
                         status = 'working';
                         statusDisplay = 'W';
                         statusColor = 'info';
+                        // Still clocked in TODAY = day in progress: counts as present in the rate.
+                        // Past days with no clock-out are not credited.
+                        if (date === todayStr) employeeStats[emp.employee_id].total_working_today++;
                         employeeStats[emp.employee_id].working_days_count++;
                         employeeStats[emp.employee_id].total_working_hours += totalHours;
                     }
@@ -3220,10 +3230,12 @@ exports.getTeamAttendanceReport = async (req, res) => {
                             working: 0,
                             weekend: 0,
                             late_count: 0,
-                            present_count: 0
+                            present_count: 0,
+                            paid_leave: 0
                         };
                     }
 
+                    if (status === 'on_leave' && leave && leave.type !== 'Unpaid') dailyStats[date].paid_leave++;
                     if (status === 'present') dailyStats[date].present_count++;
                     if (status === 'present') dailyStats[date].present++;
                     if (status === 'absent') dailyStats[date].absent++;
@@ -3264,11 +3276,17 @@ exports.getTeamAttendanceReport = async (req, res) => {
         }
 
         // Calculate attendance rates and summary
-        const totalWorkingDays = dateRange.filter(d => !d.isWeekend).length;
+        // Working days exclude weekends AND holidays. Half day counts as 0.5.
+        const totalWorkingDays = countWorkingDays(dateRange, isRateHoliday);
         const employeeSummary = Object.values(employeeStats).map(emp => {
-            const attendanceRate = totalWorkingDays > 0
-                ? ((emp.total_present + emp.total_half_day + emp.total_paid_leave) / totalWorkingDays * 100).toFixed(1)
-                : 0;
+            // Capped at 100: someone who works on a holiday adds to the numerator but the
+            // holiday isn't in the denominator.
+            const attendanceRate = Math.min(100, computeAttendanceRate({
+                present: emp.total_present,
+                halfDay: emp.total_half_day,
+                paidLeave: emp.total_paid_leave,
+                working: emp.total_working_today
+            }, totalWorkingDays)).toFixed(1);
 
             return {
                 ...emp,
@@ -3296,6 +3314,19 @@ exports.getTeamAttendanceReport = async (req, res) => {
             late_count: 0,
             present_count: 0
         };
+
+        // Rate for the single day shown in the header banner (daily) / today (monthly).
+        const statsDayIsCountable = !!dateRange.find(d => d.date === statsLookupDate && !d.isWeekend)
+            && !isRateHoliday(statsLookupDate);
+        todayStats.attendance_rate = statsDayIsCountable
+            ? Math.min(100, computeAttendanceRate({
+                present: todayStats.present,
+                halfDay: todayStats.half_day,
+                paidLeave: todayStats.paid_leave || 0,
+                // Live day only: people still clocked in count as present.
+                working: statsLookupDate === todayStr ? todayStats.working : 0
+            }, todayStats.total_employees)).toFixed(1)
+            : null; // weekend/holiday: no rate applies
 
         res.json({
             success: true,
