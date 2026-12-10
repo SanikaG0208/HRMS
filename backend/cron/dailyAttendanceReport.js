@@ -15,10 +15,10 @@ const getISTDateString = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOStr
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const fmtTime = (ts) => {
-    if (!ts) return '—';
+    if (!ts) return '-';
     // Stored as IST wall-clock ("YYYY-MM-DD HH:mm:ss") or ISO; show HH:mm either way.
     const m = String(ts).match(/(\d{2}):(\d{2})/);
-    return m ? `${m[1]}:${m[2]}` : '—';
+    return m ? `${m[1]}:${m[2]}` : '-';
 };
 
 // Abhijit Barkade + Sanika — default recipients when ATTENDANCE_REPORT_TO is not set.
@@ -62,12 +62,12 @@ const buildReport = async (date) => {
         return {
             id: e.employee_id,
             name: `${e.first_name || ''} ${e.last_name || ''}`.trim(),
-            dept: e.department || '—',
+            dept: e.department || '-',
             status: classify(att, leave),
             clockIn: fmtTime(att?.clock_in),
             clockOut: att?.clock_in && !att?.clock_out ? 'Still in' : fmtTime(att?.clock_out),
-            hours: att?.total_hours_display || '—',
-            late: att?.is_late ? `${Math.round(att.late_minutes || 0)} min` : '—',
+            hours: att?.total_hours_display || '-',
+            late: att?.is_late ? `${Math.round(att.late_minutes || 0)} min` : '-',
         };
     }).sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name));
 
@@ -109,7 +109,7 @@ const sendDailyAttendanceReport = async ({ date = getISTDateString(), force = fa
             subject: `Daily Attendance Report — ${date} (${report.counts.Absent || 0} absent)`,
             html: buildHtml(date, report),
             text: `Attendance ${date}: ` + Object.entries(report.counts).map(([k, v]) => `${k} ${v}`).join(', '),
-            attachments: [{ filename: `attendance-${date}.csv`, content: Buffer.from(buildCsv(report.rows), 'utf8') }],
+            attachments: [{ filename: `attendance-${date}.csv`, content: Buffer.from('\uFEFF' + buildCsv(report.rows), 'utf8') }],
         });
         console.log(`📧 [AttendanceReport] ${date} → ${to.join(', ')}:`, result.success ? 'sent' : result.error);
         return { ...result, date, counts: report.counts };
