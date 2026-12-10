@@ -7,6 +7,7 @@ const regularizationController = require('../controllers/regularizationControlle
 const { isAdminOrFinanceOrDesktopSupport } = require('../middleware/auth');
 const { getEmployeeById, getViewableTeamEmployeeIds } = require('../utils/employeeLookup');
 const { EXTRA_TEAM_VIEWERS } = require('../config/extraTeamViewers');
+const { summarizeDay } = require('../utils/loginBreakCompliance');
 
 // Direct reports (reporting_manager = myName) plus departments granted to this viewer in
 // config/extraTeamViewers.js. Read-only team views only.
@@ -809,12 +810,35 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
                 dedupedMap[key] = attendanceController._shared.pickBetterAttendanceRow(dedupedMap[key], record);
             });
 
+            // Per agent/day summary: login hours (excl. break), total break, break count and the
+            // 8h-login / 1h-break shift check. Rules live in utils/loginBreakCompliance.js.
+            const todayIST = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().split('T')[0];
+            const breaksByKey = {};
+            (breaksRes.data || []).forEach(b => {
+                const d = b.attendance_date ? b.attendance_date.split('T')[0] : b.attendance_date;
+                (breaksByKey[`${b.employee_id}||${d}`] = breaksByKey[`${b.employee_id}||${d}`] || []).push(b);
+            });
+            const attByKey = {};
+            Object.values(dedupedMap).forEach(a => {
+                const d = a.attendance_date ? a.attendance_date.split('T')[0] : a.attendance_date;
+                attByKey[`${a.employee_id}||${d}`] = a;
+            });
+            const daily_summary = [...new Set([...Object.keys(attByKey), ...Object.keys(breaksByKey)])].map(key => {
+                const [employee_id, attendance_date] = key.split('||');
+                return {
+                    employee_id,
+                    attendance_date,
+                    ...summarizeDay(attByKey[key], breaksByKey[key] || [], todayIST),
+                };
+            });
+
             res.json({
                 success: true,
                 scope,
                 team_members: teamRes.data || [],
                 attendance: Object.values(dedupedMap),
                 breaks: breaksRes.data || [],
+                daily_summary,
             });
         } catch (err) {
             console.error('[attendance] team-login-break-report error:', err);

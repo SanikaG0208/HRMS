@@ -50,7 +50,18 @@ const EXPORT_COLUMNS = [
     ...FIXED_BREAK_TYPES.flatMap(t => [`${t.label} Start`, `${t.label} End`]),
     'Other Break Start', 'Other Break End',
     'Total Break Duration', 'Total Working Duration',
+    'Number of Breaks', 'Login Check (>= 8h)', 'Break Check (<= 1h)', 'Shift Check', 'Remarks',
 ];
+
+const yesNo = (v) => (v === null || v === undefined ? '-' : v ? 'Pass' : 'Fail');
+const SHIFT_LABELS = {
+    compliant: 'Met',
+    non_compliant: 'Not met',
+    missed_clock_out: 'Missed clock-out',
+    in_progress: 'In progress',
+    invalid_session: 'Invalid session',
+    no_session: 'No session',
+};
 
 const LoginBreakReport = () => {
     const today = new Date().toISOString().split('T')[0];
@@ -84,7 +95,7 @@ const LoginBreakReport = () => {
                 return;
             }
 
-            const { team_members = [], attendance = [], breaks = [] } = response.data;
+            const { team_members = [], attendance = [], breaks = [], daily_summary = [] } = response.data;
 
             if (team_members.length === 0) {
                 setError('No team members found to report on.');
@@ -110,6 +121,9 @@ const LoginBreakReport = () => {
 
             // Only report on (employee, date) combinations that actually have activity —
             // an employee absent all day shouldn't pad the sheet with a blank row.
+            const summaryByKey = {};
+            daily_summary.forEach(d => { summaryByKey[`${d.employee_id}||${d.attendance_date}`] = d; });
+
             const allKeys = new Set([...Object.keys(attendanceByKey), ...Object.keys(breaksByKey)]);
 
             const rows = [...allKeys].map(key => {
@@ -119,7 +133,9 @@ const LoginBreakReport = () => {
                 const emp = empMap[empId];
                 const att = attendanceByKey[key];
                 const dayBreaksRaw = breaksByKey[key] || [];
-                const totalBreakMinutes = dayBreaksRaw.reduce((sum, b) => sum + (b.break_duration_minutes || 0), 0);
+                const sum = summaryByKey[key];
+                // Totals come from the backend summary (duplicates removed, open breaks ignored).
+                const totalBreakMinutes = sum ? sum.total_break_minutes : dayBreaksRaw.reduce((s, b) => s + (b.break_duration_minutes || 0), 0);
 
                 const startEndFor = (b) => b
                     ? [formatTime(b.break_start) || '--:--', formatTime(b.break_end) || (b.break_start ? 'Ongoing' : '--:--')]
@@ -135,9 +151,15 @@ const LoginBreakReport = () => {
                     'Login Time': formatTime(att?.clock_in_ist || att?.clock_in) || '--:--',
                     'Logout Time': formatTime(att?.clock_out_ist || att?.clock_out) || '--:--',
                     // att.total_hours is clock-out minus clock-in (login + break); login hours exclude break.
-                    'Total Login Hours (excl. break)': att?.total_hours ? formatMinutesToHM(Math.max(0, Math.round(att.total_hours * 60) - totalBreakMinutes)) : '-',
+                    // Login hours exclude break; blank when the day has no usable clock-out.
+                    'Total Login Hours (excl. break)': sum && sum.login_minutes !== null ? formatMinutesToHM(sum.login_minutes) : '-',
                     'Total Break Duration': formatMinutesToHM(totalBreakMinutes),
-                    'Total Working Duration': att?.total_hours ? formatMinutesToHM(Math.round(att.total_hours * 60)) : '-',
+                    'Total Working Duration': sum && sum.login_minutes !== null ? formatMinutesToHM(sum.login_minutes + totalBreakMinutes) : '-',
+                    'Number of Breaks': sum ? sum.break_count : dayBreaksRaw.length,
+                    'Login Check (>= 8h)': sum ? yesNo(sum.login_ok) : '-',
+                    'Break Check (<= 1h)': sum ? yesNo(sum.break_ok) : '-',
+                    'Shift Check': sum ? (SHIFT_LABELS[sum.status] || '-') : '-',
+                    'Remarks': sum && sum.remarks.length ? sum.remarks.join('; ') : '-',
                 };
 
                 FIXED_BREAK_TYPES.forEach(t => {
