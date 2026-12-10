@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../utils/payrollCycle';
 import React, { useState } from 'react';
 // import React, { useState, useEffect } from 'react';
 import { Card, Row, Col, Form, Button, Spinner, Alert, Table, Badge } from 'react-bootstrap';
@@ -27,8 +28,8 @@ const getSalaryCycle = (month, year) => {
   const prev   = month === 1 ? 12 : month - 1;
   const prevYr = month === 1 ? year - 1 : year;
   return {
-    start: new Date(prevYr, prev - 1, 26),
-    end:   new Date(year, month - 1, 25),
+    start: new Date(prevYr, prev - 1, CYCLE_START_DAY),
+    end:   new Date(year, month - 1, CYCLE_END_DAY),
   };
 };
 

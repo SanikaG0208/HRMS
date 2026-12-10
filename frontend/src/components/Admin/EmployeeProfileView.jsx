@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../utils/payrollCycle';
 // src/components/Admin/EmployeeProfileView.jsx
 import React, { useState, useEffect, useCallback } from 'react';
 import { Row, Col, Badge, Spinner, Alert, Button, Modal } from 'react-bootstrap';
@@ -249,12 +250,12 @@ const EmployeeProfileView = () => {
       const today = new Date();
       const year  = today.getFullYear();
       const month = today.getMonth();
-      const cycleStart = today.getDate() >= 26
-        ? new Date(year, month, 26)
-        : new Date(year, month - 1, 26);
-      const cycleEnd = today.getDate() >= 26
-        ? new Date(year, month + 1, 25)
-        : new Date(year, month, 25);
+      const cycleStart = today.getDate() >= CYCLE_START_DAY
+        ? new Date(year, month, CYCLE_START_DAY)
+        : new Date(year, month - 1, CYCLE_START_DAY);
+      const cycleEnd = today.getDate() >= CYCLE_START_DAY
+        ? new Date(year, month + 1, CYCLE_END_DAY)
+        : new Date(year, month, CYCLE_END_DAY);
       const localDate = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
       const join = joiningDate ? new Date(String(joiningDate).slice(0, 10) + 'T00:00:00') : null;
       const employedStart = join && join > cycleStart ? join : cycleStart;

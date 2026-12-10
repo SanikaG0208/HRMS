@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../utils/payrollCycle';
 // src/components/Admin/AttendanceReports.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -460,13 +461,13 @@ const AttendanceReports = () => {
     }
   };
 
-  // Salary cycle: previous month 26th → selected month 25th
-  // e.g. selected month=7 (July) → cycle: Jun 26 – Jul 25
+  // Salary cycle: previous month 25th → selected month 24th
+  // e.g. selected month=7 (July) → cycle: Jun 25 – Jul 24
   const getSalaryCycle = (month, year) => {
     const prevMonth = month === 1 ? 12 : month - 1;
     const prevYear  = month === 1 ? year - 1 : year;
-    const cycleStart = new Date(prevYear, prevMonth - 1, 26); // prev month 26th
-    const cycleEnd   = new Date(year, month - 1, 25);         // selected month 25th
+    const cycleStart = new Date(prevYear, prevMonth - 1, CYCLE_START_DAY); // prev month 25th
+    const cycleEnd   = new Date(year, month - 1, CYCLE_END_DAY);         // selected month 24th
     return { cycleStart, cycleEnd };
   };
 
@@ -1100,7 +1101,7 @@ const AttendanceReports = () => {
   const [markLeftConfirm, setMarkLeftConfirm] = useState(null); // the record pending confirmation
 
   // Marks an employee as having left the team — does NOT deactivate them immediately.
-  // Their account stays fully active (can log in, gets paid) until the next 25th, when a
+  // Their account stays fully active (can log in, gets paid) until the next 24th, when a
   // daily cron auto-deactivates them. See backend/routes/employeeRoutes.js mark-left.
   const handleMarkLeft = async (record) => {
     const name = `${record.first_name || ''} ${record.last_name || ''}`.trim() || record.employee_id;

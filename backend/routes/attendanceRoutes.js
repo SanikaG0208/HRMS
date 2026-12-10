@@ -812,7 +812,6 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
 
             // Per agent/day summary: login hours (excl. break), total break, break count and the
             // 8h-login / 1h-break shift check. Rules live in utils/loginBreakCompliance.js.
-            const todayIST = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().split('T')[0];
             const breaksByKey = {};
             (breaksRes.data || []).forEach(b => {
                 const d = b.attendance_date ? b.attendance_date.split('T')[0] : b.attendance_date;
@@ -828,7 +827,7 @@ module.exports = (supabase, authenticateToken, requireAdmin) => {
                 return {
                     employee_id,
                     attendance_date,
-                    ...summarizeDay(attByKey[key], breaksByKey[key] || [], todayIST),
+                    ...summarizeDay(attByKey[key], breaksByKey[key] || [], Date.now()),
                 };
             });
 

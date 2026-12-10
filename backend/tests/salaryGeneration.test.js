@@ -41,22 +41,22 @@ async function generate({ joining = '2026-09-18', attendance = [], holidays = []
     return saved;
 }
 
-const present = ['18', '21', '22', '23', '24', '25'].map(day => ({ attendance_date: `2026-09-${day}`, status: 'present' }));
+const present = ['18', '21', '22', '23', '24'].map(day => ({ attendance_date: `2026-09-${day}`, status: 'present' }));
 
 test('HR/admin generation stores joining-date proration and the company cycle', async () => {
     const slip = await generate({ attendance: present });
-    assert.equal(slip.cycle_start_date, '2026-08-26');
-    assert.equal(slip.cycle_end_date, '2026-09-25');
+    assert.equal(slip.cycle_start_date, '2026-08-25');
+    assert.equal(slip.cycle_end_date, '2026-09-24');
     assert.equal(slip.total_working_days, 23);
-    assert.equal(slip.present_days, 6);
-    assert.equal(slip.net_salary, 6000);
+    assert.equal(slip.present_days, 5);
+    assert.equal(slip.net_salary, 5000);
 });
 
 test('half day deducts half a daily rate once', async () => {
     const slip = await generate({ attendance: present.map((row, i) => i === 0 ? { ...row, status: 'half_day' } : row) });
-    assert.equal(slip.basic_salary, 6000);
+    assert.equal(slip.basic_salary, 5000);
     assert.equal(slip.unpaid_deduction, 500);
-    assert.equal(slip.net_salary, 5500);
+    assert.equal(slip.net_salary, 4500);
 });
 
 test('holiday before joining does not pay; holiday after joining credits once', async () => {
@@ -66,7 +66,7 @@ test('holiday before joining does not pay; holiday after joining credits once', 
     ] });
     assert.equal(slip.paid_leave_days, 1);
     assert.equal(slip.absent_days, 0);
-    assert.equal(slip.net_salary, 6000);
+    assert.equal(slip.net_salary, 5000);
 });
 
 test('employee joining after the cutoff earns zero and has no fixed deduction', async () => {
@@ -81,20 +81,20 @@ test('half-day unpaid leave plus attendance pays the remaining half', async () =
         leave_type: 'Unpaid', start_date: '2026-09-18', end_date: '2026-09-18', leave_duration: 'Half Day',
     }] });
     assert.equal(slip.unpaid_leave_days, 0.5);
-    assert.equal(slip.present_days, 5.5);
-    assert.equal(slip.net_salary, 5500);
+    assert.equal(slip.present_days, 4.5);
+    assert.equal(slip.net_salary, 4500);
 });
 
-const editBody = { payroll_edit: true, present_days: 5.5, absent_days: 0, half_days: 1,
-    pf_amount: 100, professional_tax_amount: 200, salary_earned: 5500, deduction: 100, final_payable: 5100 };
+const editBody = { payroll_edit: true, present_days: 4.5, absent_days: 0, half_days: 1,
+    pf_amount: 100, professional_tax_amount: 200, salary_earned: 4500, deduction: 100, final_payable: 4100 };
 test('HR saves payroll edits and payslip totals reconcile', async () => {
     const slip = await generate({ editBody, role: 'hr' });
-    assert.equal(slip.present_days, 5.5);
+    assert.equal(slip.present_days, 4.5);
     assert.equal(slip.half_days, 1);
     assert.equal(slip.dt, 300);
     assert.equal(slip.unpaid_deduction, 100);
     assert.equal(slip.basic_salary + slip.overtime_amount - slip.dt - slip.unpaid_deduction - slip.custom_deduction, slip.net_salary);
-    assert.equal(slip.net_salary, 5100);
+    assert.equal(slip.net_salary, 4100);
 });
 test('employee cannot save payroll edits', async () => {
     await generate({ editBody, role: 'employee', expectedStatus: 403 });
@@ -107,7 +107,7 @@ test('invalid and excessive day counts cannot be saved', async () => {
 // Salary starts from gross; in-hand is already net of fixed deductions.
 test('full paid cycle uses 23000 gross and deducts 2000 once, yielding 21000', async () => {
  const attendance = [];
- for (let day = new Date('2026-08-26T12:00:00Z'); day <= new Date('2026-09-25T12:00:00Z'); day.setUTCDate(day.getUTCDate()+1)) {
+ for (let day = new Date('2026-08-25T12:00:00Z'); day <= new Date('2026-09-24T12:00:00Z'); day.setUTCDate(day.getUTCDate()+1)) {
   if (![0,6].includes(day.getUTCDay())) attendance.push({attendance_date:day.toISOString().slice(0,10),status:'present'});
  }
  const slip = await generate({joining:'2026-08-01',attendance,employeeFields:{pf_amount:1800,professional_tax_amount:200}});

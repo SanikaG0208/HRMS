@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../utils/payrollCycle';
 import React, { useState, useEffect } from 'react';
 import {
   Card, Button, Alert, Spinner, Badge,
@@ -1419,12 +1420,12 @@ const Attendance = () => {
 
         // Stats calculation
         const todayDay = today.getDate();
-        const cycleStart = todayDay >= 26
-          ? new Date(today.getFullYear(), today.getMonth(), 26)
-          : new Date(today.getFullYear(), today.getMonth() - 1, 26);
-        const cycleEnd = todayDay >= 26
-          ? new Date(today.getFullYear(), today.getMonth() + 1, 25)
-          : new Date(today.getFullYear(), today.getMonth(), 25);
+        const cycleStart = todayDay >= CYCLE_START_DAY
+          ? new Date(today.getFullYear(), today.getMonth(), CYCLE_START_DAY)
+          : new Date(today.getFullYear(), today.getMonth() - 1, CYCLE_START_DAY);
+        const cycleEnd = todayDay >= CYCLE_START_DAY
+          ? new Date(today.getFullYear(), today.getMonth() + 1, CYCLE_END_DAY)
+          : new Date(today.getFullYear(), today.getMonth(), CYCLE_END_DAY);
         const periodHistory = newRecords.filter(r => {
           const rd = new Date(r.date);
           return rd >= cycleStart && rd <= cycleEnd;
@@ -2165,9 +2166,9 @@ const Attendance = () => {
     });
   }
 
-  const cycleMonthOffset = currentTime.getDate() >= 26 ? 0 : -1;
-  const summaryCycleStart = new Date(currentTime.getFullYear(), currentTime.getMonth() + cycleMonthOffset, 26);
-  const summaryCycleEnd = new Date(currentTime.getFullYear(), currentTime.getMonth() + cycleMonthOffset + 1, 25);
+  const cycleMonthOffset = currentTime.getDate() >= CYCLE_START_DAY ? 0 : -1;
+  const summaryCycleStart = new Date(currentTime.getFullYear(), currentTime.getMonth() + cycleMonthOffset, CYCLE_START_DAY);
+  const summaryCycleEnd = new Date(currentTime.getFullYear(), currentTime.getMonth() + cycleMonthOffset + 1, CYCLE_END_DAY);
   const cycleDateOptions = { day: 'numeric', month: 'short', year: 'numeric' };
   const summaryCycleRange = summaryCycleStart.toLocaleDateString('en-GB', cycleDateOptions)
     + ' – ' + summaryCycleEnd.toLocaleDateString('en-GB', cycleDateOptions);

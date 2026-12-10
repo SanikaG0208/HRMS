@@ -1,8 +1,8 @@
 // backend/cron/processLeftEmployees.js
 // Daily job: deactivates any employee whose scheduled_deactivation_date (set by the "Mark as
 // Left" action in employeeRoutes.js) has arrived. Employees marked as left stay fully active
-// — can log in, get paid — right up until this date, which is always the 25th of some month
-// (the end of the 26th-25th salary cycle they left in), so their final month processes
+// — can log in, get paid — right up until this date, which is always the 24th of some month
+// (the end of the 25th-24th salary cycle they left in), so their final month processes
 // normally before the account is cut off.
 const supabase = require('../config/supabase');
 

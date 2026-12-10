@@ -1,5 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
-const { getCycleDates } = require('../config/payrollCycle');
+const { getCycleDates, CYCLE_START_DAY, CYCLE_END_DAY } = require('../config/payrollCycle');
 const supabase = require('../config/supabase');
 const { COMP_OFF_EXPIRY_DAYS, getEligibleFromDate } = require('../config/leavePolicy');
 const { holidays, isDateHoliday } = require('../data/holidays');
@@ -2224,11 +2224,11 @@ exports.getEmployeeAttendanceCount = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
-        // Current PAYROLL cycle (26th → 25th), the same range the Attendance page cards and
+        // Current PAYROLL cycle (25th → 24th), the same range the Attendance page cards and
         // payroll use — not the calendar month, which made the Dashboard disagree with them.
         const today = nowIST().split(' ')[0];
         const [ty, tm, td] = today.split('-').map(Number);
-        const cycleEndMonth = td >= 26 ? tm + 1 : tm;
+        const cycleEndMonth = td >= CYCLE_START_DAY ? tm + 1 : tm;
         const cycle = getCycleDates(cycleEndMonth > 12 ? 1 : cycleEndMonth, cycleEndMonth > 12 ? ty + 1 : ty);
         const monthStart = cycle.startDateStr;
         const countAttendanceRows = async (filters) => {
@@ -2977,19 +2977,19 @@ exports.getTeamAttendanceReport = async (req, res) => {
             startDate = start;
             endDate = start;
         } else if (view_type === 'monthly') {
-            // Get salary cycle dates (26th to 25th)
+            // Get salary cycle dates (25th to 24th)
             if (start && end) {
                 startDate = start;
                 endDate = end;
             } else {
                 // Default to current salary cycle
                 const currentDate = new Date();
-                if (currentDate.getDate() >= 26) {
-                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 26).toISOString().split('T')[0];
-                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 25).toISOString().split('T')[0];
+                if (currentDate.getDate() >= CYCLE_START_DAY) {
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), CYCLE_START_DAY).toISOString().split('T')[0];
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, CYCLE_END_DAY).toISOString().split('T')[0];
                 } else {
-                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 26).toISOString().split('T')[0];
-                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 25).toISOString().split('T')[0];
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, CYCLE_START_DAY).toISOString().split('T')[0];
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), CYCLE_END_DAY).toISOString().split('T')[0];
                 }
             }
         } else {
@@ -3565,12 +3565,12 @@ exports.validateAttendanceImport = async (req, res) => {
             }
         });
 
-        // Salary period: 26th of previous month → end of selected month.
-        // Days 26+ in a custom ordinal sheet belong to the previous month.
+        // Salary period: 25th of previous month → end of selected month.
+        // Days 25+ in a custom ordinal sheet belong to the previous month.
         const m = parseInt(month), y = parseInt(year);
         const prevM = m === 1 ? 12 : m - 1;
         const prevY = m === 1 ? y - 1 : y;
-        const periodStart = `${prevY}-${String(prevM).padStart(2,'0')}-26`;
+        const periodStart = `${prevY}-${String(prevM).padStart(2,'0')}-${String(CYCLE_START_DAY).padStart(2,'0')}`;
         const periodEnd   = `${y}-${String(m).padStart(2,'0')}-${String(new Date(y, m, 0).getDate()).padStart(2,'0')}`;
 
         const validMap = new Map(); // keyed by resolved employee_id to deduplicate
@@ -3615,7 +3615,7 @@ exports.validateAttendanceImport = async (req, res) => {
 
                 const d = new Date(date);
                 if (isNaN(d.getTime())) { rowErrors.push(`Invalid date: ${date}`); continue; }
-                // Accept dates within the salary period: 26th of previous month → end of selected month
+                // Accept dates within the salary period: 25th of previous month → end of selected month
                 if (date < periodStart || date > periodEnd) {
                     rowErrors.push(`Date ${date} is outside the salary period (${periodStart} to ${periodEnd})`); continue;
                 }
@@ -3681,7 +3681,7 @@ exports.importAttendance = async (req, res) => {
         // Supabase's default 1000-row query limit truncating results when there are many employees.
         const prevM = m === 1 ? 12 : m - 1;
         const prevY = m === 1 ? y - 1 : y;
-        const startDate = `${prevY}-${String(prevM).padStart(2, '0')}-26`;
+        const startDate = `${prevY}-${String(prevM).padStart(2, '0')}-${String(CYCLE_START_DAY).padStart(2, '0')}`;
         const endDate   = `${y}-${String(m).padStart(2, '0')}-${new Date(y, m, 0).getDate()}`;
 
         const employeeIdsInRequest = [...new Set(records.map(r => r.employee_id).filter(Boolean))];
