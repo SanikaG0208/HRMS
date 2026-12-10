@@ -52,6 +52,7 @@ function harness(file, responses, realAttendance = false) {
         '../services/emailService': {},
         '../config/roleGroups': { HR_ROLES: [] },
         '../utils/employeeLookup': {},
+        '../utils/leaveManager': require('../utils/leaveManager'),
         '../config/leavePolicy': require('../config/leavePolicy'),
         '../services/leaveAttendanceSync': {
             syncAttendanceForApprovedLeave: async row => synced.push(row),
