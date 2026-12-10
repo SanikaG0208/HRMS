@@ -43,7 +43,10 @@ const persistToStorage = (user, token, refreshToken) => {
   if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
 };
 
+const KEEP_SIGNED_IN_KEY = 'hrms:keepSignedIn';
+
 const clearStorage = () => {
+  localStorage.removeItem(KEEP_SIGNED_IN_KEY);
   localStorage.removeItem('user');
   localStorage.removeItem('token');
   localStorage.removeItem('refreshToken');
@@ -90,6 +93,8 @@ export const AuthProvider = ({ children }) => {
   // across tabs so activity in one tab keeps the other tabs' idle timers in sync.
   useEffect(() => {
     if (!token) return undefined;
+    // "Keep me signed in": no inactivity timeout; the session ends at token expiry.
+    if (localStorage.getItem(KEEP_SIGNED_IN_KEY) === '1') return undefined;
     if (!localStorage.getItem(LAST_ACTIVITY_STORAGE_KEY)) {
       localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
     }
@@ -231,9 +236,9 @@ export const AuthProvider = ({ children }) => {
 
   // ─── login ──────────────────────────────────────────────────────────────────
 
-  const login = async (identifier, password) => {
+  const login = async (identifier, password, rememberMe = false) => {
     try {
-      const response = await axiosInstance.post(API_ENDPOINTS.LOGIN, { identifier, password });
+      const response = await axiosInstance.post(API_ENDPOINTS.LOGIN, { identifier, password, rememberMe });
 
       if (!response.data.success) {
         return { success: false, message: response.data.message || 'Login failed' };
@@ -246,6 +251,8 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       setToken(accessToken);
       persistToStorage(userData, accessToken, refreshToken);
+      if (rememberMe) localStorage.setItem(KEEP_SIGNED_IN_KEY, '1');
+      else localStorage.removeItem(KEEP_SIGNED_IN_KEY);
       localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(Date.now()));
 
       return { success: true, user: userData };
