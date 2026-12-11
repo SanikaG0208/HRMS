@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY, SLIP_AVAILABLE_DAY } from '../../utils/payrollCycle';
 import React, { useState, useEffect } from 'react';
 import {
   Row,
@@ -121,14 +122,14 @@ const SalarySlip = ({ embedded = false }) => {
     }
   }, [selectedMonth, selectedYear, user?.employeeId]);
 
-  // Salary cycle runs 26th of previous month to 25th of the selected month
+  // Salary cycle runs 25th of previous month to 24th of the selected month
   const getCycleDateRange = (month, year) => {
     const startMonth = month === 1 ? 12 : month - 1;
     const startYear = month === 1 ? year - 1 : year;
     const pad = (n) => String(n).padStart(2, '0');
     return {
-      startDateStr: `${startYear}-${pad(startMonth)}-26`,
-      endDateStr: `${year}-${pad(month)}-25`
+      startDateStr: `${startYear}-${pad(startMonth)}-${pad(CYCLE_START_DAY)}`,
+      endDateStr: `${year}-${pad(month)}-${pad(CYCLE_END_DAY)}`
     };
   };
 
@@ -177,13 +178,13 @@ const SalarySlip = ({ embedded = false }) => {
     let year = joiningInfo.year;
     let month = joiningInfo.month;
 
-    // A month's cycle (26th of the prior month → 25th of this one) only becomes
-    // self-serviceable once we're one day after its own end — i.e. from the 27th of
+    // A month's cycle (25th of the prior month → 24th of this one) only becomes
+    // self-serviceable two days after its own end — i.e. from the 26th of
     // that same month onward (same rule as isMonthEligible below). This naturally stops
     // at the last fully-completed cycle and excludes the current in-progress one, without
     // hardcoding "previous calendar month" — e.g. on the 27th+ of a month, that month's
     // own slip is already eligible even though we're still "in" it.
-    while (today >= new Date(year, month - 1, 27)) {
+    while (today >= new Date(year, month - 1, SLIP_AVAILABLE_DAY)) {
       eligible.push({
         year: year,
         month: month,
@@ -280,10 +281,9 @@ const SalarySlip = ({ embedded = false }) => {
     // Future month in current year
     if (y === today.getFullYear() && m > today.getMonth() + 1) return false;
 
-    // Cycle for selected month ends on 25th of that month.
-    // Allow generation only after cycle end date (i.e., from 27th of that month).
-    // const cycleEndDate = new Date(y, m - 1, 25); // 25th of selected month
-    const allowFrom = new Date(y, m - 1, 27);    // 27th of selected month
+    // Cycle for selected month ends on the 24th of that month.
+    // Allow generation only after cycle end date (i.e., from the 26th of that month).
+    const allowFrom = new Date(y, m - 1, SLIP_AVAILABLE_DAY);
     if (today < allowFrom) return false;
 
     return true;
@@ -930,9 +930,9 @@ const SalarySlip = ({ embedded = false }) => {
                         {(() => {
                           const m = parseInt(selectedMonth), y = parseInt(selectedYear);
                           const today = new Date();
-                          const allowFrom = new Date(y, m - 1, 27);
+                          const allowFrom = new Date(y, m - 1, SLIP_AVAILABLE_DAY);
                           if (today < allowFrom) {
-                            return `Salary slip for ${new Date(y, m - 1).toLocaleString('en-IN', { month: 'long' })} ${y} will be available from 27 ${new Date(y, m - 1).toLocaleString('en-IN', { month: 'long' })} ${y} (after cycle end).`;
+                            return `Salary slip for ${new Date(y, m - 1).toLocaleString('en-IN', { month: 'long' })} ${y} will be available from ${SLIP_AVAILABLE_DAY} ${new Date(y, m - 1).toLocaleString('en-IN', { month: 'long' })} ${y} (after cycle end).`;
                           }
                           return 'Cannot generate: Before joining date or future month.';
                         })()}

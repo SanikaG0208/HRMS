@@ -1,8 +1,10 @@
 // Single source of truth for the payroll cycle boundary and late-attendance policy.
-// Company policy: 26th of previous month through 25th of selected month, inclusive.
+// Company policy: 25th of previous month through 24th of selected month, inclusive.
+// (Changed from 26th-25th; applies to every month.) The cycle is labelled by its END month,
+// e.g. 25 Nov - 24 Dec is the December cycle.
 
-const CYCLE_START_DAY = 26;
-const CYCLE_END_DAY = 25;
+const CYCLE_START_DAY = 25;
+const CYCLE_END_DAY = 24;
 const PAYMENT_DAY = 6;
 const LATE_FREE_COUNT = 3;
 

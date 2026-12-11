@@ -30,7 +30,7 @@ const TK = {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const DEPARTMENTS = ['HR', 'IT', 'Marketing'];
+const DEPARTMENTS = ['HR', 'IT', 'Marketing', 'Operations', 'CDQA'];
 
 const ISSUE_TYPES = {
   IT: [
@@ -59,6 +59,16 @@ const ISSUE_TYPES = {
     'Event / Campaign Support',
     'Other',
   ],
+  // Placeholder issue types — the issue type is required to raise a ticket. Replace with the
+  // real list once Operations / CDQA confirm what they handle.
+  Operations: [
+    'General Request',
+    'Other',
+  ],
+  CDQA: [
+    'General Request',
+    'Other',
+  ],
 };
 
 const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
@@ -82,6 +92,8 @@ const DEPT_META = {
   HR: { color: '#52718c', icon: '👥' },
   IT: { color: '#52718c', icon: '💻' },
   Marketing: { color: '#8a702c', icon: '📢' },
+  Operations: { color: '#52718c', icon: '⚙️' },
+  CDQA: { color: '#52718c', icon: '✅' },
 };
 
 const ROLES_SEE_ALL = ['admin', 'sub_admin', 'hr'];

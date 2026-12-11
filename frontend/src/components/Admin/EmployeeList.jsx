@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY } from '../../utils/payrollCycle';
 import './EmployeeList.css';
 // components/Admin/EmployeeList.jsx
 import React, { useState, useEffect } from 'react';
@@ -182,7 +183,7 @@ const EmpQuickView = ({ emp, onClose, navigate, user, onToggleStatus, togglingSt
     setDataLoading(true);
     const today = new Date();
     const yr = today.getFullYear(), mo = today.getMonth();
-    const cycleStart = today.getDate() >= 26 ? new Date(yr, mo, 26) : new Date(yr, mo - 1, 26);
+    const cycleStart = today.getDate() >= CYCLE_START_DAY ? new Date(yr, mo, CYCLE_START_DAY) : new Date(yr, mo - 1, CYCLE_START_DAY);
     const start = cycleStart.toISOString().split('T')[0];
     const end = today.toISOString().split('T')[0];
     Promise.all([

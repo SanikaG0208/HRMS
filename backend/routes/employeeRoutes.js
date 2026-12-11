@@ -3,6 +3,7 @@ const router = express.Router();
 const { payFieldsChanged, regenerateOpenSlips } = require('../services/salarySlipRegenService');
 const { ASSIGNABLE_EMPLOYEE_ROLES } = require('../config/roleGroups');
 const supabase = require('../config/supabase');
+const { CYCLE_END_DAY } = require('../config/payrollCycle');
 const multer = require('multer');
 const path = require('path');
 const { verifyToken, isAdmin, isAdminOrManager, isAdminOrDesktopSupport } = require('../middleware/auth');
@@ -970,7 +971,7 @@ router.patch('/:id/toggle-status', verifyToken, async (req, res) => {
     }
 });
 
-// The next 25th from today (IST) — matches the 26th-25th salary cycle used across payroll.
+// The next cycle-end day (24th) from today (IST) — matches the 25th-24th salary cycle used across payroll.
 // An employee marked "left" any time during a cycle keeps their account (and gets paid)
 // through the end of that cycle, then is auto-deactivated the day after processing.
 const computeNextSalaryCycleEnd = () => {
@@ -979,12 +980,12 @@ const computeNextSalaryCycleEnd = () => {
     const day = istNow.getUTCDate();
     let targetYear = istNow.getUTCFullYear();
     let targetMonth = istNow.getUTCMonth(); // 0-based
-    if (day > 25) {
+    if (day > CYCLE_END_DAY) {
         targetMonth += 1;
         if (targetMonth > 11) { targetMonth = 0; targetYear += 1; }
     }
     const mm = String(targetMonth + 1).padStart(2, '0');
-    return `${targetYear}-${mm}-25`;
+    return `${targetYear}-${mm}-${String(CYCLE_END_DAY).padStart(2, '0')}`;
 };
 
 // POST /api/employees/mark-left

@@ -1,4 +1,5 @@
 import DashboardNotice from './DashboardNotice';
+import { CYCLE_START_DAY } from '../../utils/payrollCycle';
 import React, { useEffect, useState } from 'react';
 import { FaChartBar } from 'react-icons/fa';
 import axios from '../../config/axios';
@@ -20,11 +21,11 @@ function Bar({ label, value, total, color }) {
   );
 }
 
-// 26th-to-26th payroll cycle window, same as Admin/EmployeeList.jsx's EmpQuickView.
+// Payroll cycle window (cycle start day to today), same as Admin/EmployeeList.jsx's EmpQuickView.
 const currentCycle = () => {
   const today = new Date();
   const yr = today.getFullYear(), mo = today.getMonth();
-  const start = today.getDate() >= 26 ? new Date(yr, mo, 26) : new Date(yr, mo - 1, 26);
+  const start = today.getDate() >= CYCLE_START_DAY ? new Date(yr, mo, CYCLE_START_DAY) : new Date(yr, mo - 1, CYCLE_START_DAY);
   return { start, end: today };
 };
 

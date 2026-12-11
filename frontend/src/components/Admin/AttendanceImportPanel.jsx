@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY } from '../../utils/payrollCycle';
 // Admin Attendance Import & Export Panel
 // Placed above the employee table on /admin/employees
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -210,9 +211,9 @@ const parseExcelFile = (file, month, year) => {
             return reject(new Error('Could not find a "Name" column in the header row.'));
           }
 
-          // Salary period: 26th of previous month → 25th of selected month.
-          // Days 26–31 in the ordinal header belong to the PREVIOUS month.
-          // Days 1–25 belong to the SELECTED month.
+          // Salary period: 25th of previous month → 24th of selected month.
+          // Days 25–31 in the ordinal header belong to the PREVIOUS month.
+          // Days 1–24 belong to the SELECTED month.
           const prevMonth      = month === 1 ? 12 : month - 1;
           const prevYear       = month === 1 ? year - 1 : year;
           const daysInPrevMonth = new Date(prevYear, prevMonth, 0).getDate();
@@ -226,7 +227,7 @@ const parseExcelFile = (file, month, year) => {
             if (day < 1) continue;
 
             let targetYear, targetMonth;
-            if (day >= 26) {
+            if (day >= CYCLE_START_DAY) {
               // Belongs to the previous month's period
               targetMonth = prevMonth;
               targetYear  = prevYear;

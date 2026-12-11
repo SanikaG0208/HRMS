@@ -1,8 +1,8 @@
 const { v4: uuidv4 } = require('uuid');
-const { getCycleDates } = require('../config/payrollCycle');
+const { getCycleDates, CYCLE_START_DAY, CYCLE_END_DAY } = require('../config/payrollCycle');
 const supabase = require('../config/supabase');
 const { COMP_OFF_EXPIRY_DAYS, getEligibleFromDate } = require('../config/leavePolicy');
-const { holidays } = require('../data/holidays');
+const { holidays, isDateHoliday } = require('../data/holidays');
 const {
     // normalizeName,
     getEmployeeById,
@@ -13,6 +13,7 @@ const {
 } = require('../utils/employeeLookup');
 const { isFlexibleShiftEnabled, getFlexibleShiftStatus } = require('../utils/flexibleShift');
 const CompanyHolidayService = require('../services/companyHolidayService');
+const { computeAttendanceRate, countWorkingDays } = require('../utils/attendanceRate');
 const { sendEarlyLogoutAppliedEmail } = require('../services/emailService');
 const { overlayApprovedLeaves } = require('../services/leaveAttendanceSync');
 
@@ -2223,11 +2224,11 @@ exports.getEmployeeAttendanceCount = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
-        // Current PAYROLL cycle (26th → 25th), the same range the Attendance page cards and
+        // Current PAYROLL cycle (25th → 24th), the same range the Attendance page cards and
         // payroll use — not the calendar month, which made the Dashboard disagree with them.
         const today = nowIST().split(' ')[0];
         const [ty, tm, td] = today.split('-').map(Number);
-        const cycleEndMonth = td >= 26 ? tm + 1 : tm;
+        const cycleEndMonth = td >= CYCLE_START_DAY ? tm + 1 : tm;
         const cycle = getCycleDates(cycleEndMonth > 12 ? 1 : cycleEndMonth, cycleEndMonth > 12 ? ty + 1 : ty);
         const monthStart = cycle.startDateStr;
         const countAttendanceRows = async (filters) => {
@@ -2976,19 +2977,19 @@ exports.getTeamAttendanceReport = async (req, res) => {
             startDate = start;
             endDate = start;
         } else if (view_type === 'monthly') {
-            // Get salary cycle dates (26th to 25th)
+            // Get salary cycle dates (25th to 24th)
             if (start && end) {
                 startDate = start;
                 endDate = end;
             } else {
                 // Default to current salary cycle
                 const currentDate = new Date();
-                if (currentDate.getDate() >= 26) {
-                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 26).toISOString().split('T')[0];
-                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 25).toISOString().split('T')[0];
+                if (currentDate.getDate() >= CYCLE_START_DAY) {
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), CYCLE_START_DAY).toISOString().split('T')[0];
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, CYCLE_END_DAY).toISOString().split('T')[0];
                 } else {
-                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 26).toISOString().split('T')[0];
-                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 25).toISOString().split('T')[0];
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, CYCLE_START_DAY).toISOString().split('T')[0];
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), CYCLE_END_DAY).toISOString().split('T')[0];
                 }
             }
         } else {
@@ -3054,6 +3055,7 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 total_absent: 0,
                 total_on_leave: 0,
                 total_paid_leave: 0,
+                total_working_today: 0,
                 total_late: 0,
                 total_late_minutes: 0,
                 total_overtime_hours: 0,
@@ -3063,6 +3065,11 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 attendance_rate: 0
             };
         });
+
+        // Holidays (static public calendar + HR-declared company holidays) are excluded from the
+        // attendance-rate denominator, same sources salary/cron use.
+        const companyHolidayDates = await CompanyHolidayService.getHolidayDateSet(startDate, endDate);
+        const isRateHoliday = (dateStr) => isDateHoliday(dateStr) || companyHolidayDates.has(dateStr);
 
         // Get all dates in range
         const dateRange = [];
@@ -3186,6 +3193,9 @@ exports.getTeamAttendanceReport = async (req, res) => {
                         status = 'working';
                         statusDisplay = 'W';
                         statusColor = 'info';
+                        // Still clocked in TODAY = day in progress: counts as present in the rate.
+                        // Past days with no clock-out are not credited.
+                        if (date === todayStr) employeeStats[emp.employee_id].total_working_today++;
                         employeeStats[emp.employee_id].working_days_count++;
                         employeeStats[emp.employee_id].total_working_hours += totalHours;
                     }
@@ -3220,10 +3230,12 @@ exports.getTeamAttendanceReport = async (req, res) => {
                             working: 0,
                             weekend: 0,
                             late_count: 0,
-                            present_count: 0
+                            present_count: 0,
+                            paid_leave: 0
                         };
                     }
 
+                    if (status === 'on_leave' && leave && leave.type !== 'Unpaid') dailyStats[date].paid_leave++;
                     if (status === 'present') dailyStats[date].present_count++;
                     if (status === 'present') dailyStats[date].present++;
                     if (status === 'absent') dailyStats[date].absent++;
@@ -3264,11 +3276,17 @@ exports.getTeamAttendanceReport = async (req, res) => {
         }
 
         // Calculate attendance rates and summary
-        const totalWorkingDays = dateRange.filter(d => !d.isWeekend).length;
+        // Working days exclude weekends AND holidays. Half day counts as 0.5.
+        const totalWorkingDays = countWorkingDays(dateRange, isRateHoliday);
         const employeeSummary = Object.values(employeeStats).map(emp => {
-            const attendanceRate = totalWorkingDays > 0
-                ? ((emp.total_present + emp.total_half_day + emp.total_paid_leave) / totalWorkingDays * 100).toFixed(1)
-                : 0;
+            // Capped at 100: someone who works on a holiday adds to the numerator but the
+            // holiday isn't in the denominator.
+            const attendanceRate = Math.min(100, computeAttendanceRate({
+                present: emp.total_present,
+                halfDay: emp.total_half_day,
+                paidLeave: emp.total_paid_leave,
+                working: emp.total_working_today
+            }, totalWorkingDays)).toFixed(1);
 
             return {
                 ...emp,
@@ -3296,6 +3314,19 @@ exports.getTeamAttendanceReport = async (req, res) => {
             late_count: 0,
             present_count: 0
         };
+
+        // Rate for the single day shown in the header banner (daily) / today (monthly).
+        const statsDayIsCountable = !!dateRange.find(d => d.date === statsLookupDate && !d.isWeekend)
+            && !isRateHoliday(statsLookupDate);
+        todayStats.attendance_rate = statsDayIsCountable
+            ? Math.min(100, computeAttendanceRate({
+                present: todayStats.present,
+                halfDay: todayStats.half_day,
+                paidLeave: todayStats.paid_leave || 0,
+                // Live day only: people still clocked in count as present.
+                working: statsLookupDate === todayStr ? todayStats.working : 0
+            }, todayStats.total_employees)).toFixed(1)
+            : null; // weekend/holiday: no rate applies
 
         res.json({
             success: true,
@@ -3534,12 +3565,12 @@ exports.validateAttendanceImport = async (req, res) => {
             }
         });
 
-        // Salary period: 26th of previous month → end of selected month.
-        // Days 26+ in a custom ordinal sheet belong to the previous month.
+        // Salary period: 25th of previous month → end of selected month.
+        // Days 25+ in a custom ordinal sheet belong to the previous month.
         const m = parseInt(month), y = parseInt(year);
         const prevM = m === 1 ? 12 : m - 1;
         const prevY = m === 1 ? y - 1 : y;
-        const periodStart = `${prevY}-${String(prevM).padStart(2,'0')}-26`;
+        const periodStart = `${prevY}-${String(prevM).padStart(2,'0')}-${String(CYCLE_START_DAY).padStart(2,'0')}`;
         const periodEnd   = `${y}-${String(m).padStart(2,'0')}-${String(new Date(y, m, 0).getDate()).padStart(2,'0')}`;
 
         const validMap = new Map(); // keyed by resolved employee_id to deduplicate
@@ -3584,7 +3615,7 @@ exports.validateAttendanceImport = async (req, res) => {
 
                 const d = new Date(date);
                 if (isNaN(d.getTime())) { rowErrors.push(`Invalid date: ${date}`); continue; }
-                // Accept dates within the salary period: 26th of previous month → end of selected month
+                // Accept dates within the salary period: 25th of previous month → end of selected month
                 if (date < periodStart || date > periodEnd) {
                     rowErrors.push(`Date ${date} is outside the salary period (${periodStart} to ${periodEnd})`); continue;
                 }
@@ -3650,7 +3681,7 @@ exports.importAttendance = async (req, res) => {
         // Supabase's default 1000-row query limit truncating results when there are many employees.
         const prevM = m === 1 ? 12 : m - 1;
         const prevY = m === 1 ? y - 1 : y;
-        const startDate = `${prevY}-${String(prevM).padStart(2, '0')}-26`;
+        const startDate = `${prevY}-${String(prevM).padStart(2, '0')}-${String(CYCLE_START_DAY).padStart(2, '0')}`;
         const endDate   = `${y}-${String(m).padStart(2, '0')}-${new Date(y, m, 0).getDate()}`;
 
         const employeeIdsInRequest = [...new Set(records.map(r => r.employee_id).filter(Boolean))];
