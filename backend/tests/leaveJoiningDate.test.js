@@ -22,7 +22,7 @@ test('all leave types reject pre-joining dates before writes; joining date passe
  const prefix=source.slice(start,end);
  for(const type of ['Birthday','Comp-Off','Unpaid','Annual']) {
   let touchedOtherTable=false,status,body;
-  const ctx={exports:{},calculateLeaveDays,console,supabase:{from(table){if(table!=='employees')touchedOtherTable=true;const q={};q.select=q.eq=()=>q;q.single=async()=>({data:{joining_date:'2026-09-18'},error:null});return q;}}};
+  const ctx={exports:{},calculateLeaveDays,resolveReportingManager:require('../utils/leaveManager').resolveReportingManager,console,supabase:{from(table){if(table!=='employees')touchedOtherTable=true;const q={};q.select=q.eq=()=>q;q.single=async()=>({data:{joining_date:'2026-09-18'},error:null});return q;}}};
   vm.runInNewContext(prefix+"return res.status(299).json({success:true}); } catch(error) { throw error; } };",ctx);
   const response={status(value){status=value;return this;},json(value){body=value;return this;}};
   const req={body:{employee_id:'TEST001',leave_type:type,start_date:'2026-09-17',end_date:'2026-09-17',leave_duration:'Full Day',reporting_manager:'Test Manager',reason:'Test leave request reason'}};

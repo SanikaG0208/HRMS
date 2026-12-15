@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../utils/payrollCycle';
 // src/components/Admin/EditSlip.jsx
 // Manual salary-slip preparation tool — Admin only.
 // Unlike the centralized Payroll module (SalarySlipManager.jsx / PayrollCenter), this page
@@ -40,15 +41,15 @@ const currentMonthKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 };
-// Pay cycle = 26th of the previous month through the 25th of the selected month, and
+// Pay cycle = 25th of the previous month through the 24th of the selected month, and
 // working days = Monday–Friday only within that cycle — mirrors getCycleDates() +
 // calculateWorkingDaysInCycle() in backend/controllers/salaryController.js exactly,
 // so /editslip's day counts always agree with the main Payroll module's.
 const getCycleRange = (year, month) => {
   const prevMonth = month === 1 ? 12 : month - 1;
   const prevYear  = month === 1 ? year - 1 : year;
-  const startDate = new Date(prevYear, prevMonth - 1, 26);
-  const endDate   = new Date(year, month - 1, 25);
+  const startDate = new Date(prevYear, prevMonth - 1, CYCLE_START_DAY);
+  const endDate   = new Date(year, month - 1, CYCLE_END_DAY);
   let totalDays = 0;
   let workingDays = 0;
   for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
@@ -528,7 +529,7 @@ const EditSlip = () => {
             </div>
 
             <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 12 }}>
-              Pay cycle (26th–25th, same as the main Payroll module): <b>{fmtCycleDate(cycle.startDate)} – {fmtCycleDate(cycle.endDate)}</b>
+              Pay cycle (25th–24th, same as the main Payroll module): <b>{fmtCycleDate(cycle.startDate)} – {fmtCycleDate(cycle.endDate)}</b>
             </div>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>

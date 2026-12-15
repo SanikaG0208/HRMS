@@ -1,4 +1,5 @@
 import PaginatedTable from '../Common/PaginatedTable';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../utils/payrollCycle';
 // src/components/Employee/TeamAttendanceReport.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -94,12 +95,12 @@ const TeamAttendanceReport = () => {
     }
 
     const getSalaryCycleDates = (month, year) => {
-        const cycleStart = new Date(year, month - 1, 26);
+        const cycleStart = new Date(year, month - 1, CYCLE_START_DAY);
         let cycleEnd;
         if (month === 12) {
-            cycleEnd = new Date(year + 1, 0, 25);
+            cycleEnd = new Date(year + 1, 0, CYCLE_END_DAY);
         } else {
-            cycleEnd = new Date(year, month, 25);
+            cycleEnd = new Date(year, month, CYCLE_END_DAY);
         }
         return {
             start: cycleStart.toISOString().split('T')[0],
@@ -329,7 +330,7 @@ const TeamAttendanceReport = () => {
     const [markLeftConfirm, setMarkLeftConfirm] = useState(null); // the record pending confirmation
 
     // Marks an employee as having left the team — does NOT deactivate them immediately.
-    // Their account stays fully active (can log in, gets paid) until the next 25th, when a
+    // Their account stays fully active (can log in, gets paid) until the next 24th, when a
     // daily cron auto-deactivates them. See backend/routes/employeeRoutes.js mark-left.
     const handleMarkLeft = async (record) => {
         setMarkLeftConfirm(null);
@@ -450,7 +451,12 @@ const TeamAttendanceReport = () => {
             working = todayRecords.filter(r => r.status === 'working').length;
         }
 
-        const attendanceRate = total > 0 ? ((present + halfDay) / total * 100).toFixed(1) : 0;
+        // Rate comes from the backend (half day = 0.5, paid leave counts, holidays/weekends
+        // have no rate). Fallback mirrors the same rule if the API value is absent.
+        const paidLeave = dailyStats?.paid_leave || 0;
+        const attendanceRate = dailyStats && 'attendance_rate' in dailyStats
+            ? dailyStats.attendance_rate
+            : (total > 0 ? Math.min(100, (present + 0.5 * halfDay + paidLeave) / total * 100).toFixed(1) : 0);
 
         if (activeView !== 'daily') return null;
 
@@ -479,7 +485,7 @@ const TeamAttendanceReport = () => {
                         <span className="me-2">📅</span> Team Attendance — {formatDate(selectedDate)}
                     </h4>
                     <div style={{ color: DA.secondary, fontSize: 14 }}>
-                        {total} team member{total !== 1 ? 's' : ''} · Attendance rate {attendanceRate}%
+                        {total} team member{total !== 1 ? 's' : ''} · Attendance rate {attendanceRate === null ? 'N/A (weekend/holiday)' : `${attendanceRate}%`}
                     </div>
                 </div>
                 <div className="d-flex flex-wrap gap-2">

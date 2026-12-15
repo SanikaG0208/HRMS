@@ -4,6 +4,7 @@
 // Visual language copied from AttendanceReports.jsx (gradient hero header, pill tabs,
 // stat pills) so this page reads as part of the same app, not a bolted-on tool.
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { CYCLE_START_DAY, CYCLE_END_DAY } from '../../../utils/payrollCycle';
 import { Spinner, Alert } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -31,12 +32,12 @@ const currentYear = new Date().getFullYear();
 const currentMonth = new Date().getMonth() + 1;
 const YEARS = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
-// Cycle = 26th of previous month → 25th of selected month, mirroring salaryController.getCycleDates.
+// Cycle = 25th of previous month → 24th of selected month, mirroring salaryController.getCycleDates.
 const getCycleLabel = (month, year) => {
   const prevMonth = month === 1 ? 12 : month - 1;
   const prevYear = month === 1 ? year - 1 : year;
   const fmt = (m, y, d) => `${d} ${MONTHS[m - 1].slice(0, 3)} ${y}`;
-  return `${fmt(prevMonth, prevYear, 26)} – ${fmt(month, year, 25)}`;
+  return `${fmt(prevMonth, prevYear, CYCLE_START_DAY)} – ${fmt(month, year, CYCLE_END_DAY)}`;
 };
 
 // Same cycle as getCycleLabel, but returning actual Date objects + the day-by-day list —
@@ -44,8 +45,8 @@ const getCycleLabel = (month, year) => {
 const getCycleDates = (month, year) => {
   const prevMonth = month === 1 ? 12 : month - 1;
   const prevYear = month === 1 ? year - 1 : year;
-  const startDate = new Date(prevYear, prevMonth - 1, 26);
-  const endDate = new Date(year, month - 1, 25);
+  const startDate = new Date(prevYear, prevMonth - 1, CYCLE_START_DAY);
+  const endDate = new Date(year, month - 1, CYCLE_END_DAY);
   const days = [];
   for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) days.push(new Date(d));
   return { startDate, endDate, days };

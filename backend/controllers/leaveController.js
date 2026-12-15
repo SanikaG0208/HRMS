@@ -3,6 +3,7 @@ const supabase = require('../config/supabase');
 const { sendLeaveStatusEmail, sendLeaveAppliedEmail } = require('../services/emailService');
 const { HR_ROLES } = require('../config/roleGroups');
 const { getTeamEmployeeIdsByEmployeeId } = require('../utils/employeeLookup');
+const { resolveReportingManager } = require('../utils/leaveManager');
 const {
     calculateLeaveDays,
     PAID_LEAVE_ELIGIBILITY_MONTHS,
@@ -426,14 +427,16 @@ exports.applyLeave = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Select at least one working day. Saturdays and Sundays are excluded.' });
         }
 
-        if (!reporting_manager || !reporting_manager.trim()) {
-            return res.status(400).json({ success: false, message: 'Reporting manager is required' });
-        }
-
         const { data: employee, error: empError } = await supabase
-            .from('employees').select('joining_date, comp_off_balance, first_name, last_name, dob')
+            .from('employees').select('joining_date, comp_off_balance, first_name, last_name, dob, reporting_manager')
             .eq('employee_id', employee_id).single();
         if (empError) throw empError;
+
+        // Manager comes from the employee's profile; the request value is only a fallback.
+        const routedManager = resolveReportingManager(employee?.reporting_manager, reporting_manager);
+        if (!routedManager) {
+            return res.status(400).json({ success: false, message: 'Reporting manager is required' });
+        }
 
         const employmentStart = employee?.joining_date?.slice(0, 10);
         if (!employmentStart) {
@@ -539,7 +542,7 @@ exports.applyLeave = async (req, res) => {
                 end_date: end_date || start_date,
                 reason: trimmedReason,
                 days_count: days_count || 1,
-                reporting_manager: reporting_manager.trim(),
+                reporting_manager: routedManager,
                 ...statusFields,
                 applied_date: nowUTC.toISOString().split('T')[0],
                 created_at: createdAtIST,
@@ -568,7 +571,7 @@ exports.applyLeave = async (req, res) => {
         if (!isBirthday) {
             (async () => {
                 try {
-                    const managerName = reporting_manager.trim().toLowerCase();
+                    const managerName = routedManager.toLowerCase();
                     const [{ data: allActive, error: allErr }, { data: hrList, error: hrErr }] = await Promise.all([
                         supabase.from('employees').select('email, first_name, last_name, reporting_manager').eq('is_active', true),
                         supabase.from('employees').select('email, first_name, last_name').in('role', HR_ROLES).eq('is_active', true),

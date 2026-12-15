@@ -106,7 +106,7 @@ Employees who consistently fail to meet expectations may be placed under appropr
 CTC = Fixed Components + Variable Components.
 Fixed components include base salary and applicable allowances.
 Variable components may include incentives.
-Salary Cycle: 26th of the current month to 25th of the following month.
+Salary Cycle: 25th of the current month to 24th of the following month.
 Salary Credit Date: 5th of every month.
 Incentives are paid monthly between the 22nd and 25th, subject to applicable eligibility and incentive rules.
 

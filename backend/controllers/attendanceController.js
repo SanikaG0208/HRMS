@@ -1,17 +1,19 @@
 const { v4: uuidv4 } = require('uuid');
-const { getCycleDates } = require('../config/payrollCycle');
+const { getCycleDates, CYCLE_START_DAY, CYCLE_END_DAY } = require('../config/payrollCycle');
 const supabase = require('../config/supabase');
 const { COMP_OFF_EXPIRY_DAYS, getEligibleFromDate } = require('../config/leavePolicy');
-const { holidays } = require('../data/holidays');
+const { holidays, isDateHoliday } = require('../data/holidays');
 const {
     // normalizeName,
     getEmployeeById,
     getTeamEmployeeIdsByManagerName,
+    getViewableTeamEmployeeIds,
     getTeamEmployeeIdsByEmployeeId,
     // employeeHasDirectReports
 } = require('../utils/employeeLookup');
 const { isFlexibleShiftEnabled, getFlexibleShiftStatus } = require('../utils/flexibleShift');
 const CompanyHolidayService = require('../services/companyHolidayService');
+const { computeAttendanceRate, countWorkingDays } = require('../utils/attendanceRate');
 const { sendEarlyLogoutAppliedEmail } = require('../services/emailService');
 const { overlayApprovedLeaves } = require('../services/leaveAttendanceSync');
 
@@ -168,18 +170,29 @@ const nowIST = () => {
 const generateAdminPresentTimes = (attendanceDate) => {
     const [year, month, day] = String(attendanceDate).split('-').map(Number);
     const dayStartMs = Date.UTC(year, month - 1, day);
-    const clockInMinute = (14 * 60) + 46 + Math.floor(Math.random() * 23); // 14:46–15:08
+    // Clock-in window: 15:55–16:13 (3:55 PM – 4:13 PM)
+    const CLOCK_IN_START = (15 * 60) + 55;
+    const CLOCK_IN_END   = (16 * 60) + 13;
+    // Clock-out window (next day): 01:00–01:20 AM
+    const CLOCK_OUT_START = 1 * 60;
+    const CLOCK_OUT_END   = (1 * 60) + 20;
+    const clockInMinute = CLOCK_IN_START + Math.floor(Math.random() * (CLOCK_IN_END - CLOCK_IN_START + 1));
     const clockInMs = dayStartMs + clockInMinute * 60 * 1000;
     const nextMidnightMs = dayStartMs + 24 * 60 * 60 * 1000;
-    const earliestClockOutMs = Math.max(clockInMs + 9 * 60 * 60 * 1000, nextMidnightMs);
-    const latestClockOutMs = nextMidnightMs + 24 * 60 * 1000;
-    const earliestClockOutMinute = Math.ceil((earliestClockOutMs - nextMidnightMs) / 60000);
-    const latestClockOutMinute = 24;
-    const clockOutMinute = earliestClockOutMinute + Math.floor(
-        Math.random() * (latestClockOutMinute - earliestClockOutMinute + 1)
-    );
+    const clockOutMinute = CLOCK_OUT_START + Math.floor(Math.random() * (CLOCK_OUT_END - CLOCK_OUT_START + 1));
     const clockOutMs = nextMidnightMs + clockOutMinute * 60 * 1000;
     const formatISTWallClock = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+
+    // Today: the day isn't over yet, so only set clock-in (no clock-out).
+    if (String(attendanceDate) === nowIST().slice(0, 10)) {
+        const nowMs = Date.parse(nowIST().replace(' ', 'T') + 'Z');
+        const todayClockInMs = Math.min(clockInMs, nowMs); // never in the future
+        return {
+            clockIn: formatISTWallClock(todayClockInMs),
+            clockOut: null,
+            totalMinutes: 0,
+        };
+    }
 
     return {
         clockIn: formatISTWallClock(clockInMs),
@@ -1074,10 +1087,28 @@ exports.clockOut = async (req, res) => {
                     });
                 }
             } else {
-                return res.status(400).json({
-                    success: false,
-                    message: 'No active session found. Please clock in first.'
-                });
+                // No active session row — but the employee may still have an open attendance
+                // record (e.g. cross-midnight shift whose session was deactivated). Recover
+                // using that record's own session_id so they can still clock out.
+                const { data: openRec } = await supabase
+                    .from('attendance')
+                    .select('session_id')
+                    .eq('employee_id', employee_id)
+                    .not('clock_in', 'is', null)
+                    .is('clock_out', null)
+                    .not('session_id', 'is', null)
+                    .order('clock_in', { ascending: false })
+                    .limit(1);
+
+                if (openRec && openRec.length > 0) {
+                    finalSessionId = openRec[0].session_id;
+                    console.log(`🔧 No active session row; recovered open attendance session: ${finalSessionId}`);
+                } else {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'No active session found. Please clock in first.'
+                    });
+                }
             }
         }
 
@@ -1477,14 +1508,38 @@ exports.getTodayAttendance = async (req, res) => {
             activeSessionAttendance.attendance_date.split('T')[0] !== todayStr &&
             !activeSessionAttendance.clock_out;
 
+        // Cross-midnight safety net: a shift clocked in yesterday and not yet clocked out must
+        // still show "Clock Out" after midnight, even when no active attendance_sessions row
+        // links to it (missing/deactivated session). Any open record (clock_in set, clock_out
+        // NULL) that isn't today's takes priority over an empty/closed "today" record.
+        // (closeStaleOpenAttendance above already closed anything open for 15h+.)
+        let openPrevRecord = null;
+        const todayHasOpenRecord = todayAttendance && todayAttendance.length > 0 &&
+            todayAttendance[0].clock_in && !todayAttendance[0].clock_out;
+        if (!activeSessionAttendance && !todayHasOpenRecord) {
+            const { data: openRecs } = await supabase
+                .from('attendance')
+                .select('*, employees!inner(first_name, last_name, shift_timing, comp_off_balance)')
+                .eq('employee_id', employee_id)
+                .not('clock_in', 'is', null)
+                .is('clock_out', null)
+                .neq('attendance_date', todayStr)
+                .order('clock_in', { ascending: false })
+                .limit(1);
+            if (openRecs && openRecs.length > 0) openPrevRecord = openRecs[0];
+        }
+
         const attendanceToProcess =
             // 1. Active session attendance (has clock_in guaranteed)
             (activeSession && activeSession.length > 0 && activeSessionAttendance && activeSessionAttendance.clock_in)
                 ? activeSessionAttendance
-            // 2. Today's attendance record (nulls-last ordering means real records come first)
+            // 2. Open record from a previous day (cross-midnight shift, no active session link)
+            : openPrevRecord
+                ? openPrevRecord
+            // 3. Today's attendance record (nulls-last ordering means real records come first)
             : (todayAttendance && todayAttendance.length > 0)
                 ? todayAttendance[0]
-            // 3. Cross-midnight: session from previous day still active
+            // 4. Cross-midnight: session from previous day still active
             : (activeSessionIsCrossMidnight ? activeSessionAttendance : null);
 
         if (attendanceToProcess) {
@@ -2169,11 +2224,11 @@ exports.getEmployeeAttendanceCount = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
-        // Current PAYROLL cycle (26th → 25th), the same range the Attendance page cards and
+        // Current PAYROLL cycle (25th → 24th), the same range the Attendance page cards and
         // payroll use — not the calendar month, which made the Dashboard disagree with them.
         const today = nowIST().split(' ')[0];
         const [ty, tm, td] = today.split('-').map(Number);
-        const cycleEndMonth = td >= 26 ? tm + 1 : tm;
+        const cycleEndMonth = td >= CYCLE_START_DAY ? tm + 1 : tm;
         const cycle = getCycleDates(cycleEndMonth > 12 ? 1 : cycleEndMonth, cycleEndMonth > 12 ? ty + 1 : ty);
         const monthStart = cycle.startDateStr;
         const countAttendanceRows = async (filters) => {
@@ -2857,7 +2912,10 @@ exports.getTeamAttendanceReport = async (req, res) => {
         const managerName = `${manager.first_name || ''} ${manager.last_name || ''}`.trim().toLowerCase();
 
         // Get all team members (employees reporting to this manager)
-        const teamEmployeeIds = await getTeamEmployeeIdsByManagerName(managerName);
+        // View-only: includes departments the viewer was granted in config/extraTeamViewers.js
+        const teamEmployeeIds = await getViewableTeamEmployeeIds(managerName, managerEmployeeId, {
+            includeSubordinates: req.user?.role === 'sub_admin'
+        });
 
         if (teamEmployeeIds.length === 0) {
             return res.json({
@@ -2919,19 +2977,19 @@ exports.getTeamAttendanceReport = async (req, res) => {
             startDate = start;
             endDate = start;
         } else if (view_type === 'monthly') {
-            // Get salary cycle dates (26th to 25th)
+            // Get salary cycle dates (25th to 24th)
             if (start && end) {
                 startDate = start;
                 endDate = end;
             } else {
                 // Default to current salary cycle
                 const currentDate = new Date();
-                if (currentDate.getDate() >= 26) {
-                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 26).toISOString().split('T')[0];
-                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 25).toISOString().split('T')[0];
+                if (currentDate.getDate() >= CYCLE_START_DAY) {
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), CYCLE_START_DAY).toISOString().split('T')[0];
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, CYCLE_END_DAY).toISOString().split('T')[0];
                 } else {
-                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 26).toISOString().split('T')[0];
-                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 25).toISOString().split('T')[0];
+                    startDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, CYCLE_START_DAY).toISOString().split('T')[0];
+                    endDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), CYCLE_END_DAY).toISOString().split('T')[0];
                 }
             }
         } else {
@@ -2997,6 +3055,7 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 total_absent: 0,
                 total_on_leave: 0,
                 total_paid_leave: 0,
+                total_working_today: 0,
                 total_late: 0,
                 total_late_minutes: 0,
                 total_overtime_hours: 0,
@@ -3006,6 +3065,11 @@ exports.getTeamAttendanceReport = async (req, res) => {
                 attendance_rate: 0
             };
         });
+
+        // Holidays (static public calendar + HR-declared company holidays) are excluded from the
+        // attendance-rate denominator, same sources salary/cron use.
+        const companyHolidayDates = await CompanyHolidayService.getHolidayDateSet(startDate, endDate);
+        const isRateHoliday = (dateStr) => isDateHoliday(dateStr) || companyHolidayDates.has(dateStr);
 
         // Get all dates in range
         const dateRange = [];
@@ -3129,6 +3193,9 @@ exports.getTeamAttendanceReport = async (req, res) => {
                         status = 'working';
                         statusDisplay = 'W';
                         statusColor = 'info';
+                        // Still clocked in TODAY = day in progress: counts as present in the rate.
+                        // Past days with no clock-out are not credited.
+                        if (date === todayStr) employeeStats[emp.employee_id].total_working_today++;
                         employeeStats[emp.employee_id].working_days_count++;
                         employeeStats[emp.employee_id].total_working_hours += totalHours;
                     }
@@ -3163,10 +3230,12 @@ exports.getTeamAttendanceReport = async (req, res) => {
                             working: 0,
                             weekend: 0,
                             late_count: 0,
-                            present_count: 0
+                            present_count: 0,
+                            paid_leave: 0
                         };
                     }
 
+                    if (status === 'on_leave' && leave && leave.type !== 'Unpaid') dailyStats[date].paid_leave++;
                     if (status === 'present') dailyStats[date].present_count++;
                     if (status === 'present') dailyStats[date].present++;
                     if (status === 'absent') dailyStats[date].absent++;
@@ -3207,11 +3276,17 @@ exports.getTeamAttendanceReport = async (req, res) => {
         }
 
         // Calculate attendance rates and summary
-        const totalWorkingDays = dateRange.filter(d => !d.isWeekend).length;
+        // Working days exclude weekends AND holidays. Half day counts as 0.5.
+        const totalWorkingDays = countWorkingDays(dateRange, isRateHoliday);
         const employeeSummary = Object.values(employeeStats).map(emp => {
-            const attendanceRate = totalWorkingDays > 0
-                ? ((emp.total_present + emp.total_half_day + emp.total_paid_leave) / totalWorkingDays * 100).toFixed(1)
-                : 0;
+            // Capped at 100: someone who works on a holiday adds to the numerator but the
+            // holiday isn't in the denominator.
+            const attendanceRate = Math.min(100, computeAttendanceRate({
+                present: emp.total_present,
+                halfDay: emp.total_half_day,
+                paidLeave: emp.total_paid_leave,
+                working: emp.total_working_today
+            }, totalWorkingDays)).toFixed(1);
 
             return {
                 ...emp,
@@ -3239,6 +3314,19 @@ exports.getTeamAttendanceReport = async (req, res) => {
             late_count: 0,
             present_count: 0
         };
+
+        // Rate for the single day shown in the header banner (daily) / today (monthly).
+        const statsDayIsCountable = !!dateRange.find(d => d.date === statsLookupDate && !d.isWeekend)
+            && !isRateHoliday(statsLookupDate);
+        todayStats.attendance_rate = statsDayIsCountable
+            ? Math.min(100, computeAttendanceRate({
+                present: todayStats.present,
+                halfDay: todayStats.half_day,
+                paidLeave: todayStats.paid_leave || 0,
+                // Live day only: people still clocked in count as present.
+                working: statsLookupDate === todayStr ? todayStats.working : 0
+            }, todayStats.total_employees)).toFixed(1)
+            : null; // weekend/holiday: no rate applies
 
         res.json({
             success: true,
@@ -3477,12 +3565,12 @@ exports.validateAttendanceImport = async (req, res) => {
             }
         });
 
-        // Salary period: 26th of previous month → end of selected month.
-        // Days 26+ in a custom ordinal sheet belong to the previous month.
+        // Salary period: 25th of previous month → end of selected month.
+        // Days 25+ in a custom ordinal sheet belong to the previous month.
         const m = parseInt(month), y = parseInt(year);
         const prevM = m === 1 ? 12 : m - 1;
         const prevY = m === 1 ? y - 1 : y;
-        const periodStart = `${prevY}-${String(prevM).padStart(2,'0')}-26`;
+        const periodStart = `${prevY}-${String(prevM).padStart(2,'0')}-${String(CYCLE_START_DAY).padStart(2,'0')}`;
         const periodEnd   = `${y}-${String(m).padStart(2,'0')}-${String(new Date(y, m, 0).getDate()).padStart(2,'0')}`;
 
         const validMap = new Map(); // keyed by resolved employee_id to deduplicate
@@ -3527,7 +3615,7 @@ exports.validateAttendanceImport = async (req, res) => {
 
                 const d = new Date(date);
                 if (isNaN(d.getTime())) { rowErrors.push(`Invalid date: ${date}`); continue; }
-                // Accept dates within the salary period: 26th of previous month → end of selected month
+                // Accept dates within the salary period: 25th of previous month → end of selected month
                 if (date < periodStart || date > periodEnd) {
                     rowErrors.push(`Date ${date} is outside the salary period (${periodStart} to ${periodEnd})`); continue;
                 }
@@ -3593,7 +3681,7 @@ exports.importAttendance = async (req, res) => {
         // Supabase's default 1000-row query limit truncating results when there are many employees.
         const prevM = m === 1 ? 12 : m - 1;
         const prevY = m === 1 ? y - 1 : y;
-        const startDate = `${prevY}-${String(prevM).padStart(2, '0')}-26`;
+        const startDate = `${prevY}-${String(prevM).padStart(2, '0')}-${String(CYCLE_START_DAY).padStart(2, '0')}`;
         const endDate   = `${y}-${String(m).padStart(2, '0')}-${new Date(y, m, 0).getDate()}`;
 
         const employeeIdsInRequest = [...new Set(records.map(r => r.employee_id).filter(Boolean))];
@@ -3881,6 +3969,14 @@ exports.adminMarkAttendance = async (req, res) => {
 
         const oldType = existing?.attendance_type || null;
 
+        // leave_balance row for the current year (used when restoring/deducting paid leave)
+        const { data: leaveBal } = await supabase
+            .from('leave_balance')
+            .select('current_balance, total_used')
+            .eq('employee_id', employee_id)
+            .eq('leave_year', currentYear)
+            .maybeSingle();
+
         // ── Restore previous balance if editing ──────────────────────────────
         if (existing && oldType !== resolved.attType) {
             if (oldType === 'paid_leave') {
@@ -3936,7 +4032,7 @@ exports.adminMarkAttendance = async (req, res) => {
             payload.clock_out_ist = clockOut;
             payload.total_hours = Math.round((totalMinutes / 60) * 100) / 100;
             payload.total_minutes = totalMinutes;
-            payload.total_hours_display = `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
+            payload.total_hours_display = clockOut ? `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m` : null;
             payload.is_late = false;
             payload.late_display = null;
             payload.auto_closed = false;

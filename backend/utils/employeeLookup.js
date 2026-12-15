@@ -4,6 +4,7 @@
 // duplicating the same name-matching logic yet again.
 
 const supabase = require('../config/supabase');
+const { EXTRA_TEAM_VIEWERS } = require('../config/extraTeamViewers');
 
 const normalizeName = (value) => {
     return typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -43,6 +44,57 @@ const getTeamEmployeeIdsByManagerName = async (managerName) => {
         .map(emp => emp.employee_id);
 };
 
+// VIEW-ONLY team: direct reports plus any department granted to this viewer in
+// config/extraTeamViewers.js. Use only for read views (team attendance, breaks, login/break
+// report) — never for approve/regularize/rate checks, which must stay on direct reports.
+// Pass { includeSubordinates: true } (used for the "Manager" role, sub_admin) to also include
+// everyone reporting to your team leaders, at any depth — the whole line under you.
+const getViewableTeamEmployeeIds = async (managerName, viewerEmployeeId, { includeSubordinates = false } = {}) => {
+    if (includeSubordinates) {
+        const { data, error } = await supabase
+            .from('employees')
+            .select('employee_id, first_name, last_name, reporting_manager')
+            .eq('is_active', true);
+        if (!error && data) {
+            const byManager = {};
+            data.forEach(e => {
+                const k = normalizeName(e.reporting_manager);
+                if (k) (byManager[k] = byManager[k] || []).push(e);
+            });
+            const seen = new Set([viewerEmployeeId]);
+            const result = [];
+            const queue = [normalizeName(managerName)];
+            while (queue.length) {
+                for (const e of byManager[queue.shift()] || []) {
+                    if (seen.has(e.employee_id)) continue; // guards against reporting cycles
+                    seen.add(e.employee_id);
+                    result.push(e.employee_id);
+                    queue.push(normalizeName(`${e.first_name} ${e.last_name}`));
+                }
+            }
+            return result;
+        }
+        console.error('❌ Error fetching subordinate tree:', error);
+    }
+    const direct = await getTeamEmployeeIdsByManagerName(managerName);
+    const grants = EXTRA_TEAM_VIEWERS.filter(g => g.viewerEmployeeId === viewerEmployeeId);
+    if (grants.length === 0) return direct;
+    const { data, error } = await supabase
+        .from('employees')
+        .select('employee_id, department')
+        .eq('is_active', true);
+    if (error || !data) {
+        console.error('❌ Error fetching extra-viewer team members:', error);
+        return direct;
+    }
+    const extra = data
+        .filter(e => grants.some(g => normalizeName(g.department) === normalizeName(e.department)
+            && !(g.excludeEmployeeIds || []).includes(e.employee_id)
+            && e.employee_id !== viewerEmployeeId))
+        .map(e => e.employee_id);
+    return [...new Set([...direct, ...extra])];
+};
+
 // Manager Dashboard team filter: given the employee_id typed into the "View Team"
 // dropdown, resolve it to that manager's team member employee_ids. Composed from the
 // two primitives above rather than re-deriving reporting_manager matching again.
@@ -70,4 +122,4 @@ const employeeHasDirectReports = async (employeeName) => {
     return (data || []).some(emp => normalizeName(emp.reporting_manager) === normalizedManager);
 };
 
-module.exports = { normalizeName, getEmployeeById, getTeamEmployeeIdsByManagerName, getTeamEmployeeIdsByEmployeeId, employeeHasDirectReports };
+module.exports = { normalizeName, getEmployeeById, getTeamEmployeeIdsByManagerName, getViewableTeamEmployeeIds, getTeamEmployeeIdsByEmployeeId, employeeHasDirectReports };

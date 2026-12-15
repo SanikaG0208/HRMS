@@ -2,7 +2,7 @@ const supabase = require('../config/supabase');
 const { isDateHoliday, getHolidayName } = require('../data/holidays');
 const { getDeductionTotal } = require('./deductionController');
 const { pickBetterAttendanceRow } = require('./attendanceController')._shared;
-const { getCycleDates, parseLocalDate, LATE_FREE_COUNT } = require('../config/payrollCycle');
+const { getCycleDates, parseLocalDate, LATE_FREE_COUNT, CYCLE_END_DAY } = require('../config/payrollCycle');
 const CompanyHolidayService = require('../services/companyHolidayService');
 
 const { dateOnly, countWeekdays, calculateProratedPay } = require('../services/payrollMath');
@@ -382,14 +382,14 @@ exports.generateSalarySlip = async (req, res) => {
                 }
             }
 
-            // Cycle for the requested month ends on the 25th; only allow generating it from
-            // the 27th onward (after cycle end), so the in-progress current cycle
+            // Cycle for the requested month ends on CYCLE_END_DAY (24th); only allow generating it from
+            // two days after that (26th) onward (after cycle end), so the in-progress current cycle
             // is never self-serviceable — matches the frontend's isMonthEligible rule exactly.
-            const allowFrom = new Date(reqYear, reqMonth - 1, 27);
+            const allowFrom = new Date(reqYear, reqMonth - 1, CYCLE_END_DAY + 2);
             if (today < allowFrom) {
                 return res.status(400).json({
                     success: false,
-                    message: `Salary slip for this month is not available yet — it becomes available on the 27th, once the pay cycle has fully closed.`,
+                    message: `Salary slip for this month is not available yet — it becomes available on the ${CYCLE_END_DAY + 2}th, once the pay cycle has fully closed.`,
                 });
             }
         }

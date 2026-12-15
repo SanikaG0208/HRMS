@@ -69,7 +69,7 @@ const AttendanceReviewTab = ({ records, refetch, month, year, cycleLabel }) => {
               {selected.first_name} {selected.last_name} <span style={{ fontWeight: 400, color: '#94a3b8', fontSize: 12 }}>({selected.employee_id})</span>
             </div>
             <div style={{ marginBottom: 10, fontSize: 11, color: '#94a3b8' }}>
-              Payroll period is <b>{cycleLabel}</b> — spans two calendar months, so check both if a date near the 25th/26th looks off.
+              Payroll period is <b>{cycleLabel}</b> — spans two calendar months, so check both if a date near the 24th/25th looks off.
               Corrections here update the real attendance record and are picked up automatically the next time this employee's salary slip is generated.
             </div>
             <AttendanceCalendar employee={selected} onAttendanceSaved={refetch} initialMonth={month} initialYear={year} />
