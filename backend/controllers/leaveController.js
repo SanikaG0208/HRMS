@@ -1132,18 +1132,11 @@ exports.yearlyReset = async (req, res) => {
         if (employees) {
             for (const emp of employees) {
                 const joiningDate = new Date(emp.joining_date);
-                const today = new Date(nextYear, 0, 1);
-
-                let accruedMonths = 0;
-                const joinYear = joiningDate.getFullYear();
-
-                if (joinYear <= nextYear) {
-                    for (let month = 0; month < 12; month++) {
-                        accruedMonths++;
-                    }
-                }
-
-                const accrualAmount = accruedMonths * MONTHLY_ACCRUAL_RATE;
+                // Seed the new year with only what has accrued on 1 Jan (nothing carries over).
+                const jan1 = new Date(nextYear, 0, 1);
+                const accrualAmount = isProbationComplete(joiningDate, jan1)
+                    ? calculateCurrentYearAccruedLeaves(joiningDate, jan1)
+                    : 0;
 
                 const { data: existing } = await supabase
                     .from('leave_balance')

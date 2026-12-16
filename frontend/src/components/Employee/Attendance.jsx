@@ -1975,17 +1975,7 @@ const Attendance = () => {
       );
     }
 
-    return (
-      <div className="text-center">
-        <div className="d-inline-flex align-items-center gap-2 justify-content-center" style={{ color: DA.secondary, fontWeight: 600, fontSize: 14 }}>
-          <FaInfoCircle />
-          Clock In / Clock Out has moved to the Dashboard
-        </div>
-        <small className="d-block mt-2 text-muted">
-          Please use the Clock In / Clock Out buttons on your Dashboard page to mark attendance.
-        </small>
-      </div>
-    );
+   
   };
   // In Attendance.jsx - Update the initialization useEffect
 
