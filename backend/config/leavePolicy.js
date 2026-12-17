@@ -5,11 +5,6 @@ const PAID_LEAVE_ELIGIBILITY_MONTHS = 3;
 const MONTHLY_ACCRUAL_RATE = 2;
 const COMP_OFF_EXPIRY_DAYS = 90;
 
-// Paid-leave balances were reset effective 1 Jan 2027: all earlier balances are cancelled and
-// MONTHLY_ACCRUAL_RATE leaves are credited each month from January 2027. Years before this keep
-// the legacy calculation so historical figures don't change.
-const LEAVE_POLICY_START_YEAR = 2027;
-
 // Leave types that draw from the pooled accrual balance (gated by eligibility, deducted on approval).
 const PAID_LEAVE_TYPES = ['Annual', 'Sick', 'Personal', 'Maternity', 'Paternity', 'Bereavement'];
 
@@ -62,14 +57,6 @@ function getCompletedMonthsInCurrentYear(joiningDate, currentDate = new Date()) 
         return 0;
     }
 
-    // New policy (from 1 Jan 2027): 2 leaves are credited at the start of each month, so the
-    // current month counts (January 2027 = 2). Balances restart from zero every policy year,
-    // and nothing from 2026 or earlier carries in.
-    if (currentYear >= LEAVE_POLICY_START_YEAR) {
-        const firstMonth = join.getFullYear() === currentYear ? join.getMonth() : 0;
-        return Math.max(0, currentMonth - firstMonth + 1);
-    }
-
     let completedMonths = 0;
 
     if (join.getFullYear() === currentYear) {
@@ -90,6 +77,20 @@ function calculateCurrentYearAccruedLeaves(joiningDate, currentDate = new Date()
     const completedMonths = getCompletedMonthsInCurrentYear(joiningDate, currentDate);
     return completedMonths * MONTHLY_ACCRUAL_RATE;
 }
+
+/**
+ * Leaves accrued over a whole calendar year, including December (the month is complete at
+ * year end). Used only to work out the closing balance that carries into the next year.
+ */
+function calculateFullYearAccruedLeaves(joiningDate, year) {
+    const join = new Date(joiningDate);
+    if (join.getFullYear() > year) return 0;
+    const firstMonth = join.getFullYear() === year ? join.getMonth() : 0;
+    return (12 - firstMonth) * MONTHLY_ACCRUAL_RATE;
+}
+
+// First year whose closing balance carries forward into the next one (2026 -> 2027).
+const CARRY_FORWARD_FROM_YEAR = 2026;
 
 // Count inclusive weekdays in UTC, independent of timezone and DST.
 function calculateLeaveDays(startDate, endDate = startDate, duration = 'Full Day') {
@@ -113,7 +114,6 @@ module.exports = {
     calculateLeaveDays,
     PAID_LEAVE_ELIGIBILITY_MONTHS,
     MONTHLY_ACCRUAL_RATE,
-    LEAVE_POLICY_START_YEAR,
     COMP_OFF_EXPIRY_DAYS,
     PAID_LEAVE_TYPES,
     LEAVE_TYPES,
@@ -122,4 +122,6 @@ module.exports = {
     getEligibleFromDate,
     getCompletedMonthsInCurrentYear,
     calculateCurrentYearAccruedLeaves,
+    calculateFullYearAccruedLeaves,
+    CARRY_FORWARD_FROM_YEAR,
 };

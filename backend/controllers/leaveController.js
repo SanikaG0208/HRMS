@@ -1,4 +1,4 @@
-const { getPaidLeaveBalance, getCalendarOnlyPaidLeaveCounts } = require('../services/leaveBalanceService');
+const { getPaidLeaveBalance, getCalendarOnlyPaidLeaveCounts, getCarryForwardTotals } = require('../services/leaveBalanceService');
 const supabase = require('../config/supabase');
 const { sendLeaveStatusEmail, sendLeaveAppliedEmail } = require('../services/emailService');
 const { HR_ROLES } = require('../config/roleGroups');
@@ -184,9 +184,12 @@ exports.getLeaveBalance = async (req, res) => {
         // written straight into leave_balance would be.
         const manualAdjustment = await getManualPaidAdjustmentTotal(employee_id, currentYear);
 
+        // Unused leaves from the previous year carry forward (see getCarryForwardTotals).
+        const carryForward = (await getCarryForwardTotals(currentYear, employee_id))[employee_id] || 0;
+
         let available = 0;
         if (isProbComplete) {
-            available = Math.max(0, currentYearAccrual + manualAdjustment - used - pending);
+            available = Math.max(0, currentYearAccrual + carryForward + manualAdjustment - used - pending);
         }
 
         // Read-compare-write: only touch leave_balance when the freshly-computed
@@ -238,6 +241,7 @@ exports.getLeaveBalance = async (req, res) => {
             success: true,
             total_accrued: currentYearAccrual.toFixed(1),
             manual_adjustment: manualAdjustment.toFixed(1),
+            carry_forward: carryForward.toFixed(1),
             used: used.toFixed(1),
             pending: pending.toFixed(1),
             available: available.toFixed(1),
@@ -331,6 +335,7 @@ exports.getLeaveBalanceBulk = async (req, res) => {
         // getAttendancePaidLeaveCount for why; without it this bulk endpoint disagrees with
         // the single-employee balance for anyone whose PL was marked via the calendar.
         const attendancePLCounts = await getAttendancePaidLeaveCountsBulk(currentYear);
+        const carryForwardTotals = await getCarryForwardTotals(currentYear);
 
         // `balances` is the pre-existing shape (employee_id -> available days as a string) —
         // kept exactly as-is since AttendanceReports.jsx's export already depends on it.
@@ -352,7 +357,7 @@ exports.getLeaveBalanceBulk = async (req, res) => {
             const usedDays = sumDays(empLeaves, 'approved') + (attendancePLCounts[emp.employee_id] || 0);
             const pending = sumDays(empLeaves, 'pending');
             const manualAdjustment = adjustmentTotals[emp.employee_id] || 0;
-            balances[emp.employee_id] = Math.max(0, currentYearAccrual + manualAdjustment - usedDays - pending).toFixed(1);
+            balances[emp.employee_id] = Math.max(0, currentYearAccrual + (carryForwardTotals[emp.employee_id] || 0) + manualAdjustment - usedDays - pending).toFixed(1);
             used[emp.employee_id] = usedDays.toFixed(1);
         });
 
@@ -1132,11 +1137,18 @@ exports.yearlyReset = async (req, res) => {
         if (employees) {
             for (const emp of employees) {
                 const joiningDate = new Date(emp.joining_date);
-                // Seed the new year with only what has accrued on 1 Jan (nothing carries over).
-                const jan1 = new Date(nextYear, 0, 1);
-                const accrualAmount = isProbationComplete(joiningDate, jan1)
-                    ? calculateCurrentYearAccruedLeaves(joiningDate, jan1)
-                    : 0;
+                const today = new Date(nextYear, 0, 1);
+
+                let accruedMonths = 0;
+                const joinYear = joiningDate.getFullYear();
+
+                if (joinYear <= nextYear) {
+                    for (let month = 0; month < 12; month++) {
+                        accruedMonths++;
+                    }
+                }
+
+                const accrualAmount = accruedMonths * MONTHLY_ACCRUAL_RATE;
 
                 const { data: existing } = await supabase
                     .from('leave_balance')

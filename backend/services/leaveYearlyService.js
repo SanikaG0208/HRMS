@@ -1,10 +1,5 @@
 const supabase = require('../config/supabase');
-const {
-    PAID_LEAVE_ELIGIBILITY_MONTHS,
-    MONTHLY_ACCRUAL_RATE,
-    isProbationComplete,
-    calculateCurrentYearAccruedLeaves,
-} = require('../config/leavePolicy');
+const { PAID_LEAVE_ELIGIBILITY_MONTHS, MONTHLY_ACCRUAL_RATE } = require('../config/leavePolicy');
 
 class LeaveYearlyService {
     
@@ -154,12 +149,13 @@ class LeaveYearlyService {
                     
                     // Create new balance for next year (starting from 0)
                     const joiningDate = new Date(emp.joining_date);
-                    const jan1 = new Date(newYear, 0, 1);
-
-                    // Same rule the balance screens use; nothing carries over from the old year.
-                    const initialAccrued = isProbationComplete(joiningDate, jan1)
-                        ? calculateCurrentYearAccruedLeaves(joiningDate, jan1)
-                        : 0;
+                    const monthsCompleted = this.calculateCompletedMonthsFromJoining(joiningDate, new Date(newYear, 0, 1));
+                    
+                    let initialAccrued = 0;
+                    if (monthsCompleted >= PAID_LEAVE_ELIGIBILITY_MONTHS) {
+                        const monthsAfterProbation = monthsCompleted - PAID_LEAVE_ELIGIBILITY_MONTHS;
+                        initialAccrued = monthsAfterProbation * MONTHLY_ACCRUAL_RATE;
+                    }
                     
                     await supabase
                         .from('leave_balance')

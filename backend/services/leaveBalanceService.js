@@ -5,7 +5,10 @@
 // Same formula as leaveController.getLeaveBalance:
 //   available = accrued(this year) + manual adjustments − approved used − pending   (0 during probation)
 const supabase = require('../config/supabase');
-const { calculateCurrentYearAccruedLeaves, isProbationComplete } = require('../config/leavePolicy');
+const {
+    calculateCurrentYearAccruedLeaves, calculateFullYearAccruedLeaves, isProbationComplete,
+    CARRY_FORWARD_FROM_YEAR,
+} = require('../config/leavePolicy');
 
 const PAID = (l) => !['Unpaid', 'Comp-Off', 'Birthday'].includes(l.leave_type);
 const missing = (e) => /does not exist|schema cache/i.test(e?.message || '');
@@ -55,12 +58,64 @@ async function getCalendarOnlyPaidLeaveCounts(year, employee_id = null) {
     return counts;
 }
 
+/**
+ * Unused paid leaves carried into `year` from the year before, as { [employee_id]: days }.
+ * Nothing carries into 2026 or earlier (that is how balances behaved before). From 2027 the
+ * whole unused balance of the previous year carries over, uncapped:
+ *   closing(Y) = full-year accrual + carry-in(Y) + manual adjustments − approved used
+ * (0 if the employee had not finished probation by 31 Dec of Y). Pass employee_id to limit
+ * the query to one employee.
+ */
+async function getCarryForwardTotals(year, employee_id = null) {
+    const prev = year - 1;
+    if (prev < CARRY_FORWARD_FROM_YEAR) return {};
+
+    let empQ = supabase.from('employees').select('employee_id, joining_date');
+    empQ = employee_id ? empQ.eq('employee_id', employee_id) : empQ.eq('is_active', true);
+    let leaveQ = supabase.from('leaves').select('employee_id, days_count, leave_type')
+        .eq('status', 'approved')
+        .gte('start_date', `${prev}-01-01`).lte('start_date', `${prev}-12-31`);
+    let adjQ = supabase.from('leave_balance_adjustments').select('employee_id, adjustment_days')
+        .eq('leave_category', 'paid').eq('leave_year', prev);
+    if (employee_id) { leaveQ = leaveQ.eq('employee_id', employee_id); adjQ = adjQ.eq('employee_id', employee_id); }
+
+    const [empRes, leaveRes, adjRes, calendarOnly, carryIn] = await Promise.all([
+        empQ, leaveQ, adjQ,
+        getCalendarOnlyPaidLeaveCounts(prev, employee_id),
+        getCarryForwardTotals(prev, employee_id),
+    ]);
+    if (empRes.error) throw empRes.error;
+    if (leaveRes.error) throw leaveRes.error;
+    if (adjRes.error && !missing(adjRes.error)) throw adjRes.error;
+
+    const used = {}, adjust = {};
+    (leaveRes.data || []).filter(PAID).forEach(l => {
+        used[l.employee_id] = (used[l.employee_id] || 0) + (parseFloat(l.days_count) || 0);
+    });
+    (adjRes.data || []).forEach(a => {
+        adjust[a.employee_id] = (adjust[a.employee_id] || 0) + (parseFloat(a.adjustment_days) || 0);
+    });
+
+    const yearEnd = new Date(prev, 11, 31);
+    const totals = {};
+    (empRes.data || []).forEach(emp => {
+        if (!emp.joining_date) return;
+        const join = new Date(emp.joining_date);
+        if (!isProbationComplete(join, yearEnd)) return;
+        const closing = calculateFullYearAccruedLeaves(join, prev) + (carryIn[emp.employee_id] || 0)
+            + (adjust[emp.employee_id] || 0) - (used[emp.employee_id] || 0) - (calendarOnly[emp.employee_id] || 0);
+        totals[emp.employee_id] = Math.max(0, closing);
+    });
+    return totals;
+}
+
 async function getPaidLeaveBalance(employee_id, today = new Date()) {
     const year = today.getFullYear();
     const { data: emp, error: empErr } = await supabase
         .from('employees').select('joining_date').eq('employee_id', employee_id).single();
     if (empErr) throw empErr;
 
+    const carryForward = (await getCarryForwardTotals(year, employee_id))[employee_id] || 0;
     const range = [`${year}-01-01`, `${year}-12-31`];
     const [leavesRes, attRes, adjRes] = await Promise.all([
         supabase.from('leaves').select('days_count, leave_type, status')
@@ -80,8 +135,8 @@ async function getPaidLeaveBalance(employee_id, today = new Date()) {
     const adjustment = (adjRes.data || []).reduce((s, a) => s + (parseFloat(a.adjustment_days) || 0), 0);
     const accrued = calculateCurrentYearAccruedLeaves(new Date(emp.joining_date), today);
     const eligible = isProbationComplete(new Date(emp.joining_date), today);
-    const available = eligible ? Math.max(0, accrued + adjustment - used - pending) : 0;
-    return { accrued, used, pending, adjustment, available, eligible };
+    const available = eligible ? Math.max(0, accrued + carryForward + adjustment - used - pending) : 0;
+    return { accrued, carryForward, used, pending, adjustment, available, eligible };
 }
 
-module.exports = { getPaidLeaveBalance, getCalendarOnlyPaidLeaveCounts };
+module.exports = { getPaidLeaveBalance, getCalendarOnlyPaidLeaveCounts, getCarryForwardTotals };
